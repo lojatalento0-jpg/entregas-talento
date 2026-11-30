@@ -153,7 +153,7 @@
       const key = s.id + '-' + j;
       h += '<section class="ped ' + p.pay + '"><h3>Pedido ' + esc(p.num) + '<small>' + esc(p.data) + ' · ' + esc(p.vendedor) + '</small></h3><ul>' + p.itens.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>';
       if (p.jaLevou) h += '<span class="ja">Já levou na loja: ' + esc(p.jaLevou) + '</span>';
-      h += '<div class="pay"><b>' + PAY[p.pay] + '</b><span>' + esc(p.payNote) + '</span></div>';
+      h += '<div class="pay"><b>' + esc(PAY[p.pay] || PAY.conferir) + '</b><span>' + esc(p.payNote) + '</span></div>';
       if (p.pay === 'receber') {
         const f = S.est.forma[key] || '';
         h += '<span>' + (f ? 'Recebido em ' + f.toLowerCase() : 'Como o cliente pagou?') + '</span><div class="formas">' + ['Dinheiro', 'Pix', 'Cartão'].map((x) => '<button type="button" class="' + (f === x ? 'sel' : '') + '" data-a="forma" data-k="' + key + '" data-v="' + x + '">' + x + '</button>').join('') + '</div>';
@@ -173,8 +173,15 @@
     });
     if (hasLoc) { if (s.locNote) h += '<span class="ja">' + esc(s.locNote) + '</span>'; }
     else h += pedirLocal(s);
-    const maps = hasLoc ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + s.lat + ',' + s.lon : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.busca || s.endereco);
-    h += '<div class="linha"><a class="btn ' + (hasLoc ? 'prim' : '') + '" href="' + maps + '">' + (hasLoc ? 'Navegar' : 'Buscar endereço') + '</a><button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '">' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
+    // Ordem do destino: coordenadas → link do Google Maps salvo na ficha → texto do endereço.
+    // Sem nenhum dos três, o botão não abre um Maps vazio: avisa que falta endereço.
+    const link = /^https:\/\/(?:www\.google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(s.link_maps || '') ? s.link_maps : '';
+    const texto = String(s.busca || s.endereco || '').trim();
+    const maps = hasLoc ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + s.lat + ',' + s.lon
+      : link ? link
+      : texto ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(texto) : '';
+    const rotulo = hasLoc ? 'Navegar' : link ? 'Abrir local no mapa' : 'Buscar endereço';
+    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem endereço nesta entrega: ligue para o cliente ou peça a localização.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '">' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
     if (S.ui.block[s.id]) h += '<span class="aviso" role="status">Fotografe a notinha assinada do crediário antes de concluir.</span>';
     if (falha) h += '<div class="falha" role="status"><b>Não entregue: ' + esc(falha) + '</b><span>A loja é avisada e o pedido volta para a pauta.</span><button type="button" data-a="undo" data-id="' + esc(s.id) + '">Desfazer</button></div>';
     else if (!done && S.ui.failOpen[s.id]) h += '<div class="motivos"><b>O que aconteceu?</b>' + MOTIVOS.map((m) => '<button type="button" data-a="motivo" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">' + esc(m) + '</button>').join('') + '<button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>';
@@ -347,11 +354,46 @@
     } else $('quem').textContent = 'Demonstração com os 15 cupons do lote';
     S.lista = await kvGet('lista-' + S.data);
     render();
-    if (navigator.onLine || DEMO) {
-      try { const nova = await baixarLista(); if (nova) { S.lista = nova; await kvSet('lista-' + S.data, nova); } } catch (e) { console.warn('lista', e); }
-      render();
-    }
+    await atualizarLista();
     await contarFila(); sincronizar();
+    limparAntigos().catch(() => {});
+  }
+
+  /* ---------- lista sempre atual: a agenda pode mudar durante o dia (remarcação, cancelamento) ---------- */
+  let atualizando = false;
+  async function atualizarLista() {
+    if (atualizando || travado || (!DEMO && !S.sess)) return;
+    if (S.data !== hoje()) { // virou o dia com o app aberto: troca para a lista de hoje
+      S.data = hoje(); S.est = (await kvGet(estKey())) || { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} };
+      S.lista = await kvGet('lista-' + S.data); render();
+    }
+    if (!navigator.onLine && !DEMO) return;
+    atualizando = true;
+    try {
+      const nova = await baixarLista();
+      if (nova && JSON.stringify(nova) !== JSON.stringify(S.lista)) { S.lista = nova; await kvSet('lista-' + S.data, nova); render(); }
+      else if (!S.lista) render();
+    } catch (e) {
+      console.warn('lista', e);
+      if (/Sess[aã]o expirada/.test(String(e && e.message))) { await sairDoCelular('Sua sessão expirou. Entre de novo com e-mail e senha.'); }
+    } finally { atualizando = false; }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarLista(); });
+  window.addEventListener('online', atualizarLista);
+  setInterval(() => { if (document.visibilityState === 'visible') atualizarLista(); }, 5 * 60000);
+
+  /* ---------- limpeza: listas, marcações e fotos já enviadas de dias antigos ocupam espaço no celular ---------- */
+  async function limparAntigos() {
+    const limite = new Date(Date.now() - 7 * 86400000);
+    const corte = limite.getFullYear() + '-' + String(limite.getMonth() + 1).padStart(2, '0') + '-' + String(limite.getDate()).padStart(2, '0');
+    const pendentes = new Set((await filaAll()).map((e) => e.foto).filter(Boolean)); // foto ainda não enviada nunca é apagada
+    const d = await db();
+    await new Promise((ok) => {
+      const t = d.transaction(['kv', 'fotos'], 'readwrite');
+      t.objectStore('kv').openCursor().onsuccess = (ev) => { const c = ev.target.result; if (!c) return; const m = /^(?:lista|estado)-(\d{4}-\d{2}-\d{2})$/.exec(c.key); if (m && m[1] < corte) c.delete(); c.continue(); };
+      t.objectStore('fotos').openCursor().onsuccess = (ev) => { const c = ev.target.result; if (!c) return; const dia = String(c.key).slice(0, 10); if (dia < corte && !pendentes.has(c.key)) c.delete(); c.continue(); };
+      t.oncomplete = ok; t.onerror = ok;
+    });
   }
   window.addEventListener('offline', pintarSinal);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
