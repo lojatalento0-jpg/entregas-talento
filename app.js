@@ -7,7 +7,7 @@
   const DEMO = !CFG.supabaseUrl || !CFG.anonKey;
   const LOJA_TEL = CFG.grupoLoja || '';
   const MOTIVOS = ['Cliente não estava', 'Endereço não encontrado', 'Cliente pediu para outro dia', 'Material errado ou faltando', 'Sem acesso para o caminhão'];
-  const PAY = { pago: 'Pago no balcão', receber: 'Receber na entrega', crediario: 'Crediário: assinar' };
+  const PAY = { pago: 'Pago no balcão', receber: 'Receber na entrega', crediario: 'Crediário: assinar', conferir: 'Conferir pagamento na notinha' };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   const hoje = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
