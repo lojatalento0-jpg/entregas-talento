@@ -371,7 +371,7 @@
   /* ---------- lista sempre atual: a agenda pode mudar durante o dia (remarcação, cancelamento) ---------- */
   let atualizando = false;
   async function atualizarLista() {
-    if (atualizando || travado || (!DEMO && !S.sess)) return;
+    if (atualizando || travado || (!DEMO && !S.sess)) return 'ocupado';
     if (S.data !== hoje()) { // virou o dia com o app aberto: troca para a lista de hoje
       S.data = hoje(); S.est = (await kvGet(estKey())) || { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} };
       S.lista = await kvGet('lista-' + S.data);
@@ -379,7 +379,7 @@
       S.pautaAtualizadaEm = info.atualizadaEm || null; S.pautaConferidaEm = info.conferidaEm || null;
       render();
     }
-    if (!navigator.onLine && !DEMO) return;
+    if (!navigator.onLine && !DEMO) return 'offline';
     atualizando = true;
     try {
       const resposta = await baixarLista();
@@ -391,12 +391,28 @@
         await kvSet('lista-' + S.data, nova);
         await kvSet('lista-info-' + S.data, { atualizadaEm: S.pautaAtualizadaEm, conferidaEm: S.pautaConferidaEm });
         if (mudou) render(); else pintarPauta();
-      } else { S.pautaConferidaEm = new Date().toISOString(); pintarPauta(); if (!S.lista) render(); }
+        return mudou ? 'mudou' : 'igual';
+      } else { S.pautaConferidaEm = new Date().toISOString(); pintarPauta(); if (!S.lista) render(); return 'igual'; }
     } catch (e) {
       console.warn('lista', e);
-      if (/Sess[aã]o expirada/.test(String(e && e.message))) { await sairDoCelular('Sua sessão expirou. Entre de novo com e-mail e senha.'); }
+      if (/Sess[aã]o expirada/.test(String(e && e.message))) { await sairDoCelular('Sua sessão expirou. Entre de novo com e-mail e senha.'); return 'sessao'; }
+      return 'erro';
     } finally { atualizando = false; }
   }
+  /* Atualização manual da pauta e dos registros locais. */
+  (function () {
+    const b = $('atualizar'); if (!b) return;
+    const texto = b.innerHTML;
+    b.addEventListener('click', async () => {
+      if (b.disabled) return;
+      b.disabled = true; b.textContent = 'Atualizando…';
+      let r = 'erro';
+      try { r = await atualizarLista(); await sincronizar(); } catch (e) { console.warn('atualizar', e); }
+      const h = new Date(); const hora = String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0');
+      b.textContent = { mudou: '✔ Lista nova', igual: '✔ Em dia · ' + hora, offline: 'Sem internet', erro: 'Falhou, tente de novo', ocupado: 'Aguarde…', sessao: 'Entre de novo' }[r] || 'Falhou, tente de novo';
+      setTimeout(() => { b.innerHTML = texto; b.disabled = false; }, 2500);
+    });
+  })();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarLista(); });
   window.addEventListener('online', atualizarLista);
   window.addEventListener('offline', pintarPauta);
