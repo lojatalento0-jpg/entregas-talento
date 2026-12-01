@@ -37,7 +37,7 @@
   const fotoSet = (k, b) => tx('fotos', 'readwrite', (s) => s.put(b, k));
 
   /* ---------- estado ---------- */
-  let S = { data: hoje(), lista: null, est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, ui: { failOpen: {}, block: {} }, fila: 0, sess: null, fotoUrl: {} };
+  let S = { data: hoje(), lista: null, pautaAtualizadaEm: null, pautaConferidaEm: null, est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, ui: { failOpen: {}, block: {} }, fila: 0, sess: null, fotoUrl: {} };
   const estKey = () => 'estado-' + S.data;
   async function salvarEstado() { await kvSet(estKey(), S.est); }
 
@@ -64,7 +64,7 @@
     if (DEMO) { const r = await fetch('demo.json'); return r.json(); }
     const r = await api('/rest/v1/listas?data=eq.' + S.data + '&select=conteudo,atualizado_em&order=atualizado_em.desc&limit=1');
     const j = await r.json();
-    return j.length ? j[0].conteudo : null;
+    return j.length ? j[0] : null;
   }
 
   /* ---------- fila de envio ---------- */
@@ -113,12 +113,19 @@
   }
 
   /* ---------- telas ---------- */
+  function pintarPauta() {
+    const el = $('estadoPauta'); if (!el) return;
+    if (!S.lista) { el.textContent = 'Nenhuma pauta recebida para hoje.'; return; }
+    const hora = (valor) => valor ? new Date(valor).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'horário indisponível';
+    el.textContent = 'Pauta da loja: ' + hora(S.pautaAtualizadaEm) + '. Última conferência neste celular: ' + hora(S.pautaConferidaEm) + (navigator.onLine ? '.' : '. Sem internet: pode haver alterações na loja.');
+  }
   function pintarSinal() {
     const el = $('sinal'); if (!el) return;
+    pintarPauta();
     if (DEMO) { el.className = 'sinal'; el.textContent = 'Modo demonstração: nada é enviado para a loja.'; return; }
-    if (!navigator.onLine) { el.className = 'sinal off'; el.textContent = 'Sem sinal. ' + (S.fila ? S.fila + ' registro(s) guardado(s) no celular, sobem quando pegar sinal.' : 'Tudo guardado no celular.'); return; }
+    if (!navigator.onLine) { el.className = 'sinal off'; el.textContent = 'Sem internet. ' + (S.fila ? S.fila + ' registro(s) salvo(s) no celular, aguardando envio.' : 'Nenhum registro aguardando envio.'); pintarPauta(); return; }
     if (S.fila) { el.className = 'sinal'; el.innerHTML = (sincronizando ? 'Enviando ' : 'Esperando envio: ') + S.fila + ' registro(s). <button type="button" id="enviarJa">Enviar agora</button>'; const b = $('enviarJa'); if (b) b.onclick = sincronizar; return; }
-    el.className = 'sinal ok'; el.textContent = 'Tudo enviado para a loja.';
+    el.className = 'sinal ok'; el.textContent = 'Nenhum registro aguardando envio para a loja.'; pintarPauta();
   }
   const waLink = (d, txt) => 'https://wa.me/' + (d ? '55' + d : '') + (txt ? '?text=' + encodeURIComponent(txt) : '');
 
@@ -353,6 +360,8 @@
       await conferirTrava();
     } else $('quem').textContent = 'Demonstração com os 15 cupons do lote';
     S.lista = await kvGet('lista-' + S.data);
+    const info = await kvGet('lista-info-' + S.data) || {};
+    S.pautaAtualizadaEm = info.atualizadaEm || null; S.pautaConferidaEm = info.conferidaEm || null;
     render();
     await atualizarLista();
     await contarFila(); sincronizar();
@@ -365,14 +374,24 @@
     if (atualizando || travado || (!DEMO && !S.sess)) return;
     if (S.data !== hoje()) { // virou o dia com o app aberto: troca para a lista de hoje
       S.data = hoje(); S.est = (await kvGet(estKey())) || { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} };
-      S.lista = await kvGet('lista-' + S.data); render();
+      S.lista = await kvGet('lista-' + S.data);
+      const info = await kvGet('lista-info-' + S.data) || {};
+      S.pautaAtualizadaEm = info.atualizadaEm || null; S.pautaConferidaEm = info.conferidaEm || null;
+      render();
     }
     if (!navigator.onLine && !DEMO) return;
     atualizando = true;
     try {
-      const nova = await baixarLista();
-      if (nova && JSON.stringify(nova) !== JSON.stringify(S.lista)) { S.lista = nova; await kvSet('lista-' + S.data, nova); render(); }
-      else if (!S.lista) render();
+      const resposta = await baixarLista();
+      if (resposta) {
+        const nova = DEMO ? resposta : resposta.conteudo;
+        const atualizadaEm = DEMO ? new Date().toISOString() : resposta.atualizado_em;
+        const mudou = JSON.stringify(nova) !== JSON.stringify(S.lista);
+        S.lista = nova; S.pautaAtualizadaEm = atualizadaEm || null; S.pautaConferidaEm = new Date().toISOString();
+        await kvSet('lista-' + S.data, nova);
+        await kvSet('lista-info-' + S.data, { atualizadaEm: S.pautaAtualizadaEm, conferidaEm: S.pautaConferidaEm });
+        if (mudou) render(); else pintarPauta();
+      } else { S.pautaConferidaEm = new Date().toISOString(); pintarPauta(); if (!S.lista) render(); }
     } catch (e) {
       console.warn('lista', e);
       if (/Sess[aã]o expirada/.test(String(e && e.message))) { await sairDoCelular('Sua sessão expirou. Entre de novo com e-mail e senha.'); }
@@ -380,6 +399,7 @@
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarLista(); });
   window.addEventListener('online', atualizarLista);
+  window.addEventListener('offline', pintarPauta);
   setInterval(() => { if (document.visibilityState === 'visible') atualizarLista(); }, 5 * 60000);
 
   /* ---------- limpeza: listas, marcações e fotos já enviadas de dias antigos ocupam espaço no celular ---------- */
