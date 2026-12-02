@@ -91,3 +91,10 @@ input.pin{font-size:28px;letter-spacing:.6em;text-align:center}
 .filtro-bairros button{flex:0 1 auto;max-width:100%;min-height:44px;overflow-wrap:anywhere;text-align:left}
 .filtro-bairros button[aria-pressed="true"]{background:var(--escuro);color:#fff;border-color:var(--escuro)}
 .bairro-parada{display:inline-block;margin:3px 0;color:var(--acc2);font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.apelido-local{margin-top:3px;font-size:14px;font-weight:700;overflow-wrap:anywhere}
+.coordenadas{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:13px}
+.coordenadas b{user-select:text}
+.coordenadas button,.filtro-pendentes{min-height:44px}
+.coordenadas [role="status"]:empty,.resumo-pauta:empty{display:none}
+.filtro-pendentes{align-self:flex-start}
+.filtro-pendentes[aria-pressed="true"]{background:var(--escuro);color:#fff;border-color:var(--escuro)}

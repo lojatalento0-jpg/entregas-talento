@@ -37,7 +37,7 @@
   const fotoSet = (k, b) => tx('fotos', 'readwrite', (s) => s.put(b, k));
 
   /* ---------- estado ---------- */
-  let S = { data: hoje(), lista: null, pautaAtualizadaEm: null, pautaConferidaEm: null, est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, ui: { failOpen: {}, block: {}, bairro: null }, fila: 0, sess: null, fotoUrl: {} };
+  let S = { data: hoje(), lista: null, pautaAtualizadaEm: null, pautaConferidaEm: null, resumoPauta: '', est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, ui: { failOpen: {}, block: {}, bairro: null, soPendentes: false }, fila: 0, sess: null, fotoUrl: {} };
   const estKey = () => 'estado-' + S.data;
   async function salvarEstado() { await kvSet(estKey(), S.est); }
 
@@ -115,6 +115,7 @@
   /* ---------- telas ---------- */
   function pintarPauta() {
     const el = $('estadoPauta'); if (!el) return;
+    $('resumoPauta').textContent = S.lista && S.resumoPauta ? 'Última mudança na pauta: ' + S.resumoPauta : '';
     if (!S.lista) { el.textContent = 'Nenhuma pauta recebida para hoje.'; return; }
     const hora = (valor) => valor ? new Date(valor).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'horário indisponível';
     el.textContent = 'Pauta da loja: ' + hora(S.pautaAtualizadaEm) + '. Última conferência neste celular: ' + hora(S.pautaConferidaEm) + (navigator.onLine ? '.' : '. Sem internet: pode haver alterações na loja.');
@@ -165,27 +166,51 @@
     let cred = 0, rec = 0; stops.forEach((s) => s.pedidos.forEach((p) => { if (p.pay === 'crediario') cred++; if (p.pay === 'receber') rec++; }));
     $('chips').innerHTML = '<span><b>' + cred + '</b> crediário p/ assinar</span><span><b>' + rec + '</b> a receber</span><span><b>' + (L.waits || []).filter((w) => !S.est.avisou[w.id]).length + '</b> aguardando cliente</span>';
     const locais = stops.map(localParada);
-    let h = filtroBairros(locais);
+    const noBairro = filtroBairros(locais);
+    let h = '<button type="button" class="filtro-pendentes" data-a="pendentes" aria-pressed="' +
+      S.ui.soPendentes + '">Faltam entregar</button>' + noBairro;
+    let visiveis = 0;
     stops.forEach((s, i) => {
       const local = locais[i];
-      if (S.ui.bairro === null || S.ui.bairro === local.chave) h += cardParada(s, i, local.bairro);
+      if (S.ui.bairro !== null && S.ui.bairro !== local.chave) return;
+      if (S.ui.soPendentes && (S.est.done[s.id] || S.est.falha[s.id])) return;
+      h += cardParada(s, i, local.bairro);
+      visiveis++;
     });
+    if (S.ui.soPendentes && !visiveis) h += '<p class="vazio">Nenhuma entrega pendente neste filtro.</p>';
     h += '<h2 class="sec">Aguardando o cliente avisar</h2>';
     h += (L.waits || []).map((w) => '<div class="espera"><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span><span>Obs.: ' + esc(w.obs) + '</span><button type="button" data-a="avisou" data-id="' + esc(w.id) + '">' + (S.est.avisou[w.id] ? 'Cliente avisou: entra na próxima pauta' : 'Cliente avisou que pode levar') + '</button></div>').join('') || '<p class="vazio">Nenhum.</p>';
     h += fechamento();
     $('main').innerHTML = h;
   }
 
+  function coordenadas(s) {
+    const ler = (valor, limite) => {
+      if (typeof valor !== 'number' && (typeof valor !== 'string' || !/^[+-]?\d+(?:\.\d+)?$/.test(valor.trim()))) return null;
+      const numero = Number(valor);
+      return Number.isFinite(numero) && Math.abs(numero) <= limite ? numero : null;
+    };
+    const lat = ler(s.lat, 90), lon = ler(s.lon, 180);
+    return lat === null || lon === null ? '' : lat + ',' + lon;
+  }
+
   function cardParada(s, i, bairro) {
     const done = !!S.est.done[s.id], falha = S.est.falha[s.id] || '';
-    const hasLoc = s.lat != null;
+    const ponto = coordenadas(s), hasLoc = Boolean(ponto);
     const cls = done ? 'ok' : falha ? 'err' : hasLoc ? '' : 'semloc';
-    const endereco = String(s.endereco ?? '');
+    const apelido = String(s.local_entrega?.nome || s.locNote || '').trim();
+    const enderecoDoLocal = String(s.local_entrega?.endereco || s.busca || '');
+    const enderecoOriginal = String(s.endereco || enderecoDoLocal);
+    const regiao = [bairro, String(s.cidade ?? '').trim()].filter(Boolean);
+    const enderecoComApelido = [...regiao, apelido, enderecoDoLocal].filter(Boolean).join(' · ');
+    const endereco = apelido && enderecoOriginal === enderecoComApelido
+      ? [...regiao, enderecoDoLocal].filter(Boolean).join(' · ') : enderecoOriginal;
     const restante = endereco.slice(bairro.length);
     const bairroNoEndereco = bairro && endereco.startsWith(bairro) && (!restante || /^[\s,·–—-]/.test(restante));
     const destaque = bairro ? '<span class="bairro-parada">' + esc(bairro) + '</span>' : '';
     let h = '<article class="card' + (done ? ' feito' : '') + (falha ? ' falhou' : '') + '">';
     h += '<div class="cab"><div class="n ' + cls + '"><i>' + (i + 1) + '</i></div><div><h2>' + esc(s.nome) + '</h2>' +
+      (apelido ? '<div class="apelido-local">Local: ' + esc(apelido) + '</div>' : '') +
       (bairroNoEndereco ? '' : destaque) + '<div class="end">' +
       (bairroNoEndereco ? destaque + esc(restante) : esc(endereco)) + '</div></div></div>';
     if (s.prazo) h += '<span class="tag prazo">' + esc(s.prazo) + '</span>';
@@ -213,13 +238,16 @@
     (s.fones || []).forEach((f) => {
       h += '<div class="fone"><span>' + esc(f.label) + ': <b>' + esc(f.num) + '</b></span>' + (f.d ? '<a class="btn" href="' + waLink(f.d) + '">WhatsApp</a>' : '') + '<a class="btn" href="tel:' + esc(f.d || String(f.num).replace(/\D/g, '')) + '">Ligar</a></div>';
     });
-    if (hasLoc) { if (s.locNote) h += '<span class="ja">' + esc(s.locNote) + '</span>'; }
-    else h += pedirLocal(s);
+    if (hasLoc) {
+      h += '<div class="coordenadas"><span>Coordenadas: <b>' + esc(ponto) +
+        '</b></span><button type="button" data-a="copiarCoordenadas" data-id="' + esc(s.id) +
+        '">Copiar coordenadas</button><span role="status"></span></div>';
+    } else h += pedirLocal(s);
     // Ordem do destino: coordenadas → link do Google Maps salvo na ficha → texto do endereço.
     // Sem nenhum dos três, o botão não abre um Maps vazio: avisa que falta endereço.
     const link = /^https:\/\/(?:www\.google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(s.link_maps || '') ? s.link_maps : '';
-    const texto = String(s.busca || s.endereco || '').trim();
-    const maps = hasLoc ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + s.lat + ',' + s.lon
+    const texto = String(s.busca || enderecoOriginal).trim();
+    const maps = hasLoc ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + ponto
       : link ? link
       : texto ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(texto) : '';
     const rotulo = hasLoc ? 'Navegar' : link ? 'Abrir local no mapa' : 'Buscar endereço';
@@ -257,6 +285,22 @@
   $('main').addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-a]'); if (!b || b.tagName === 'INPUT') return;
     const a = b.dataset.a, id = b.dataset.id;
+    if (a === 'copiarCoordenadas') {
+      const aviso = b.parentElement.querySelector('[role="status"]');
+      try {
+        await navigator.clipboard.writeText(coordenadas(achar(id)));
+        aviso.textContent = 'Coordenadas copiadas.';
+      } catch {
+        aviso.textContent = 'Selecione os números acima para copiar.';
+      }
+      return;
+    }
+    if (a === 'pendentes') {
+      S.ui.soPendentes = !S.ui.soPendentes;
+      render();
+      $('main').querySelector('.filtro-pendentes').focus();
+      return;
+    }
     if (a === 'bairro') {
       S.ui.bairro = b.dataset.bairro || null;
       render();
@@ -376,6 +420,7 @@
   async function sairDoCelular(msg) {
     // Tira o acesso deste celular, mas NÃO apaga o que ainda não foi enviado (fila e fotos ficam guardadas).
     S.sess = null; travado = false; S.ui.bairro = null;
+    S.ui.soPendentes = false;
     await kvSet('sessao', null); await kvSet('pin', null); await kvSet('pinErros', 0);
     telaLogin(msg);
   }
@@ -392,6 +437,7 @@
   /* ---------- início ---------- */
   async function iniciar() {
     S.ui.bairro = null;
+    S.ui.soPendentes = false;
     S.est = (await kvGet(estKey())) || S.est;
     for (const k of Object.keys(S.est.nota || {})) { const b = await fotoGet(S.est.nota[k]); if (b) S.fotoUrl[k] = URL.createObjectURL(b); }
     if (!DEMO) {
@@ -404,6 +450,7 @@
     S.lista = await kvGet('lista-' + S.data);
     const info = await kvGet('lista-info-' + S.data) || {};
     S.pautaAtualizadaEm = info.atualizadaEm || null; S.pautaConferidaEm = info.conferidaEm || null;
+    S.resumoPauta = info.resumo || '';
     render();
     await atualizarLista();
     await contarFila(); sincronizar();
@@ -412,14 +459,34 @@
 
   /* ---------- lista sempre atual: a agenda pode mudar durante o dia (remarcação, cancelamento) ---------- */
   let atualizando = false;
+  function resumirPauta(antes, depois) {
+    if (!antes) return '';
+    const porId = (lista) => new Map((lista.stops || []).map(s => [s.id, JSON.stringify(s)]));
+    const anterior = porId(antes), atual = porId(depois);
+    let novas = 0, retiradas = 0, alteradas = 0;
+    for (const [id, dados] of atual) {
+      if (!anterior.has(id)) novas++;
+      else if (dados !== anterior.get(id)) alteradas++;
+    }
+    for (const id of anterior.keys()) if (!atual.has(id)) retiradas++;
+    const partes = [
+      novas && (novas === 1 ? '1 entrega nova' : novas + ' entregas novas'),
+      retiradas && (retiradas === 1 ? '1 entrega retirada' : retiradas + ' entregas retiradas'),
+      alteradas && (alteradas === 1 ? '1 entrega alterada' : alteradas + ' entregas alteradas')
+    ].filter(Boolean);
+    return partes.length ? partes.join(', ') + '.' : 'A ordem das paradas ou outros detalhes da lista mudaram.';
+  }
+
   async function atualizarLista() {
     if (atualizando || travado || (!DEMO && !S.sess)) return 'ocupado';
     if (S.data !== hoje()) { // virou o dia com o app aberto: troca para a lista de hoje
       S.ui.bairro = null;
+      S.ui.soPendentes = false;
       S.data = hoje(); S.est = (await kvGet(estKey())) || { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} };
       S.lista = await kvGet('lista-' + S.data);
       const info = await kvGet('lista-info-' + S.data) || {};
       S.pautaAtualizadaEm = info.atualizadaEm || null; S.pautaConferidaEm = info.conferidaEm || null;
+      S.resumoPauta = info.resumo || '';
       render();
     }
     if (!navigator.onLine && !DEMO) return 'offline';
@@ -430,9 +497,10 @@
         const nova = DEMO ? resposta : resposta.conteudo;
         const atualizadaEm = DEMO ? new Date().toISOString() : resposta.atualizado_em;
         const mudou = JSON.stringify(nova) !== JSON.stringify(S.lista);
+        if (mudou) S.resumoPauta = resumirPauta(S.lista, nova);
         S.lista = nova; S.pautaAtualizadaEm = atualizadaEm || null; S.pautaConferidaEm = new Date().toISOString();
         await kvSet('lista-' + S.data, nova);
-        await kvSet('lista-info-' + S.data, { atualizadaEm: S.pautaAtualizadaEm, conferidaEm: S.pautaConferidaEm });
+        await kvSet('lista-info-' + S.data, { atualizadaEm: S.pautaAtualizadaEm, conferidaEm: S.pautaConferidaEm, resumo: S.resumoPauta });
         if (mudou) render(); else pintarPauta();
         return mudou ? 'mudou' : 'igual';
       } else { S.pautaConferidaEm = new Date().toISOString(); pintarPauta(); if (!S.lista) render(); return 'igual'; }
