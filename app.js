@@ -213,6 +213,7 @@
       (apelido ? '<div class="apelido-local">Local: ' + esc(apelido) + '</div>' : '') +
       (bairroNoEndereco ? '' : destaque) + '<div class="end">' +
       (bairroNoEndereco ? destaque + esc(restante) : esc(endereco)) + '</div></div></div>';
+    if (s.complemento) h += '<div class="obs"><b>Complemento:</b> ' + esc(s.complemento) + '</div>';
     if (s.prazo) h += '<span class="tag prazo">' + esc(s.prazo) + '</span>';
     if (s.outroLocal) h += '<span class="tag outro">Entregar em outro endereço: ver obs.</span>';
     if (s.obs) h += '<div class="obs"><b>Obs.:</b> ' + esc(s.obs) + '</div>';
@@ -245,13 +246,21 @@
     } else h += pedirLocal(s);
     // Ordem do destino: coordenadas → link do Google Maps salvo na ficha → texto do endereço.
     // Sem nenhum dos três, o botão não abre um Maps vazio: avisa que falta endereço.
-    const link = /^https:\/\/(?:www\.google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(s.link_maps || '') ? s.link_maps : '';
-    const texto = String(s.busca || enderecoOriginal).trim();
+    const link = /^https:\/\/(?:(?:www\.)?google\.[a-z.]+\/maps(?=[/?#]|$)|maps\.google\.[a-z.]+(?=[/?#]|$)|maps\.app\.goo\.gl(?=[/?#]|$)|goo\.gl\/maps(?=[/?#]|$))/i.test(s.link_maps || '') ? s.link_maps : '';
+    const normalizar = (t) => String(t ?? '').trim().toLocaleLowerCase('pt-BR')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+    const regioes = new Set(regiao.map(normalizar));
+    const soRegiao = (t) => t.split(/[,·]/).map(normalizar).filter(Boolean).every(p => regioes.has(p));
+    const partesLegadas = enderecoOriginal.split(' · ');
+    const posApelido = partesLegadas.findIndex(p => apelido && normalizar(p) === normalizar(apelido));
+    if (posApelido >= 0 && partesLegadas.length > 1) partesLegadas.splice(posApelido, 1);
+    const opcoes = s.local_entrega ? [s.local_entrega.endereco] : [s.busca, partesLegadas.join(' · ')];
+    const texto = opcoes.map(t => String(t ?? '').trim()).find(t => t && !soRegiao(t)) || '';
     const maps = hasLoc ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + ponto
       : link ? link
       : texto ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(texto) : '';
     const rotulo = hasLoc ? 'Navegar' : link ? 'Abrir local no mapa' : 'Buscar endereço';
-    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem endereço nesta entrega: ligue para o cliente ou peça a localização.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '">' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
+    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem endereço completo nesta entrega: consulte a notinha ou peça a localização.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '">' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
     if (S.ui.block[s.id]) h += '<span class="aviso" role="status">Fotografe a notinha assinada do crediário antes de concluir.</span>';
     if (falha) h += '<div class="falha" role="status"><b>Não entregue: ' + esc(falha) + '</b><span>A loja é avisada e o pedido volta para a pauta.</span><button type="button" data-a="undo" data-id="' + esc(s.id) + '">Desfazer</button></div>';
     else if (!done && S.ui.failOpen[s.id]) h += '<div class="motivos"><b>O que aconteceu?</b>' + MOTIVOS.map((m) => '<button type="button" data-a="motivo" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">' + esc(m) + '</button>').join('') + '<button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>';
