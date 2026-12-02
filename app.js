@@ -37,7 +37,7 @@
   const fotoSet = (k, b) => tx('fotos', 'readwrite', (s) => s.put(b, k));
 
   /* ---------- estado ---------- */
-  let S = { data: hoje(), lista: null, pautaAtualizadaEm: null, pautaConferidaEm: null, est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, ui: { failOpen: {}, block: {} }, fila: 0, sess: null, fotoUrl: {} };
+  let S = { data: hoje(), lista: null, pautaAtualizadaEm: null, pautaConferidaEm: null, est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, ui: { failOpen: {}, block: {}, bairro: null }, fila: 0, sess: null, fotoUrl: {} };
   const estKey = () => 'estado-' + S.data;
   async function salvarEstado() { await kvSet(estKey(), S.est); }
 
@@ -129,30 +129,65 @@
   }
   const waLink = (d, txt) => 'https://wa.me/' + (d ? '55' + d : '') + (txt ? '?text=' + encodeURIComponent(txt) : '');
 
+  function localParada(s) {
+    const cidade = String(s.cidade ?? '').trim(), bairro = String(s.bairro ?? '').trim();
+    return { cidade, bairro, chave: JSON.stringify([cidade, bairro]) };
+  }
+
+  function filtroBairros(locais) {
+    const grupos = new Map();
+    const cidades = new Set();
+    locais.forEach(({ chave, cidade, bairro }) => {
+      if (cidade) cidades.add(cidade);
+      if (!grupos.has(chave)) grupos.set(chave, { cidade, bairro, total: 0 });
+      grupos.get(chave).total++;
+    });
+    if (grupos.size < 2 || !grupos.has(S.ui.bairro)) S.ui.bairro = null;
+    if (grupos.size < 2) return '';
+    const botao = (chave, texto) => '<button type="button" data-a="bairro" data-bairro="' +
+      esc(chave ?? '') + '" aria-pressed="' + (chave === S.ui.bairro) + '">' + esc(texto) + '</button>';
+    let h = '<div class="filtro-bairros" role="group" aria-label="Filtrar paradas por bairro">' + botao(null, 'Todos');
+    for (const [chave, { cidade, bairro, total }] of grupos) {
+      const nome = bairro && cidade && cidades.size > 1 ? bairro + ' · ' + cidade : bairro || cidade || 'Sem bairro';
+      h += botao(chave, nome + ' ' + total);
+    }
+    return h + '</div>';
+  }
+
   function render() {
     pintarSinal();
     const L = S.lista;
-    if (!L) { $('main').innerHTML = '<p class="vazio">Ainda não há lista para hoje. Abra o app no Wi-Fi da loja depois que a pauta for carregada.</p>'; return; }
+    if (!L) { S.ui.bairro = null; $('main').innerHTML = '<p class="vazio">Ainda não há lista para hoje. Abra o app no Wi-Fi da loja depois que a pauta for carregada.</p>'; return; }
     const stops = L.stops || [];
     const feitos = stops.filter((s) => S.est.done[s.id]).length;
     $('contador').textContent = feitos + '/' + stops.length;
     $('barra').style.width = (stops.length ? Math.round(feitos / stops.length * 100) : 0) + '%';
     let cred = 0, rec = 0; stops.forEach((s) => s.pedidos.forEach((p) => { if (p.pay === 'crediario') cred++; if (p.pay === 'receber') rec++; }));
     $('chips').innerHTML = '<span><b>' + cred + '</b> crediário p/ assinar</span><span><b>' + rec + '</b> a receber</span><span><b>' + (L.waits || []).filter((w) => !S.est.avisou[w.id]).length + '</b> aguardando cliente</span>';
-    let h = '';
-    stops.forEach((s, i) => { h += cardParada(s, i); });
+    const locais = stops.map(localParada);
+    let h = filtroBairros(locais);
+    stops.forEach((s, i) => {
+      const local = locais[i];
+      if (S.ui.bairro === null || S.ui.bairro === local.chave) h += cardParada(s, i, local.bairro);
+    });
     h += '<h2 class="sec">Aguardando o cliente avisar</h2>';
     h += (L.waits || []).map((w) => '<div class="espera"><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span><span>Obs.: ' + esc(w.obs) + '</span><button type="button" data-a="avisou" data-id="' + esc(w.id) + '">' + (S.est.avisou[w.id] ? 'Cliente avisou: entra na próxima pauta' : 'Cliente avisou que pode levar') + '</button></div>').join('') || '<p class="vazio">Nenhum.</p>';
     h += fechamento();
     $('main').innerHTML = h;
   }
 
-  function cardParada(s, i) {
+  function cardParada(s, i, bairro) {
     const done = !!S.est.done[s.id], falha = S.est.falha[s.id] || '';
     const hasLoc = s.lat != null;
     const cls = done ? 'ok' : falha ? 'err' : hasLoc ? '' : 'semloc';
+    const endereco = String(s.endereco ?? '');
+    const restante = endereco.slice(bairro.length);
+    const bairroNoEndereco = bairro && endereco.startsWith(bairro) && (!restante || /^[\s,·–—-]/.test(restante));
+    const destaque = bairro ? '<span class="bairro-parada">' + esc(bairro) + '</span>' : '';
     let h = '<article class="card' + (done ? ' feito' : '') + (falha ? ' falhou' : '') + '">';
-    h += '<div class="cab"><div class="n ' + cls + '"><i>' + (i + 1) + '</i></div><div><h2>' + esc(s.nome) + '</h2><div class="end">' + esc(s.endereco) + '</div></div></div>';
+    h += '<div class="cab"><div class="n ' + cls + '"><i>' + (i + 1) + '</i></div><div><h2>' + esc(s.nome) + '</h2>' +
+      (bairroNoEndereco ? '' : destaque) + '<div class="end">' +
+      (bairroNoEndereco ? destaque + esc(restante) : esc(endereco)) + '</div></div></div>';
     if (s.prazo) h += '<span class="tag prazo">' + esc(s.prazo) + '</span>';
     if (s.outroLocal) h += '<span class="tag outro">Entregar em outro endereço: ver obs.</span>';
     if (s.obs) h += '<div class="obs"><b>Obs.:</b> ' + esc(s.obs) + '</div>';
@@ -222,6 +257,12 @@
   $('main').addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-a]'); if (!b || b.tagName === 'INPUT') return;
     const a = b.dataset.a, id = b.dataset.id;
+    if (a === 'bairro') {
+      S.ui.bairro = b.dataset.bairro || null;
+      render();
+      $('main').querySelector('.filtro-bairros [aria-pressed="true"]')?.focus();
+      return;
+    }
     if (a === 'done') {
       const s = achar(id); const was = !!S.est.done[id];
       if (!was && faltaFoto(s)) { S.ui.block[id] = true; return render(); }
@@ -334,7 +375,7 @@
   }
   async function sairDoCelular(msg) {
     // Tira o acesso deste celular, mas NÃO apaga o que ainda não foi enviado (fila e fotos ficam guardadas).
-    S.sess = null; travado = false;
+    S.sess = null; travado = false; S.ui.bairro = null;
     await kvSet('sessao', null); await kvSet('pin', null); await kvSet('pinErros', 0);
     telaLogin(msg);
   }
@@ -350,6 +391,7 @@
 
   /* ---------- início ---------- */
   async function iniciar() {
+    S.ui.bairro = null;
     S.est = (await kvGet(estKey())) || S.est;
     for (const k of Object.keys(S.est.nota || {})) { const b = await fotoGet(S.est.nota[k]); if (b) S.fotoUrl[k] = URL.createObjectURL(b); }
     if (!DEMO) {
@@ -373,6 +415,7 @@
   async function atualizarLista() {
     if (atualizando || travado || (!DEMO && !S.sess)) return 'ocupado';
     if (S.data !== hoje()) { // virou o dia com o app aberto: troca para a lista de hoje
+      S.ui.bairro = null;
       S.data = hoje(); S.est = (await kvGet(estKey())) || { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} };
       S.lista = await kvGet('lista-' + S.data);
       const info = await kvGet('lista-info-' + S.data) || {};
