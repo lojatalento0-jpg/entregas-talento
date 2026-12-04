@@ -190,7 +190,7 @@
     endereco = endereco.replace(/(?:^|[\s,;·]+)(?:COMPLEMENTO|COMPL\.?)\s*:\s*[\s\S]*?(?=\s+(?:BAIRRO|CIDADE|CEP|UF|ESTADO)\s*:|$)/gi, ' ');
     const referencia = String(complemento ?? '').trim();
     if (referencia) {
-      const literal = referencia.replace(/[.*+?^${}()|[\]\\]/g, '\\  function coordenadas(');
+      const literal = referencia.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       endereco = endereco.replace(new RegExp('(^|[,;·]\\s*)' + literal + '(?=\\s*[,;·]|$)', 'gi'), '$1');
     }
     return endereco.replace(/\b(?:ENDERE[ÇC]O|BAIRRO|CIDADE|CEP|UF|ESTADO|N[ÚU]MERO)\s*:\s*/gi, ', ')
