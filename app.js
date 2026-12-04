@@ -7,7 +7,7 @@
   const DEMO = !CFG.supabaseUrl || !CFG.anonKey;
   const LOJA_TEL = CFG.grupoLoja || '';
   const MOTIVOS = ['Cliente não estava', 'Endereço não encontrado', 'Cliente pediu para outro dia', 'Material errado ou faltando', 'Sem acesso para o caminhão'];
-  const PAY = { pago: 'Pago no balcão', receber: 'Receber na entrega', crediario: 'Crediário: assinar', conferir: 'Conferir pagamento na notinha' };
+  const PAY = { pago: 'Pago no balcão', receber: 'Receber na entrega', crediario: 'Crediário', conferir: 'Conferir pagamento na notinha' };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   const hoje = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -37,7 +37,7 @@
   const fotoSet = (k, b) => tx('fotos', 'readwrite', (s) => s.put(b, k));
 
   /* ---------- estado ---------- */
-  let S = { data: hoje(), lista: null, pautaAtualizadaEm: null, pautaConferidaEm: null, resumoPauta: '', est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, ui: { failOpen: {}, block: {}, bairro: null, soPendentes: false }, fila: 0, sess: null, fotoUrl: {} };
+  let S = { data: hoje(), lista: null, pautaAtualizadaEm: null, pautaConferidaEm: null, resumoPauta: '', est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, ui: { failOpen: {}, block: {}, bairro: null, soPendentes: false, detalhes: {} }, fila: 0, sess: null, fotoUrl: {} };
   const estKey = () => 'estado-' + S.data;
   async function salvarEstado() { await kvSet(estKey(), S.est); }
 
@@ -163,7 +163,7 @@
     const feitos = stops.filter((s) => S.est.done[s.id]).length;
     $('contador').textContent = feitos + '/' + stops.length;
     $('barra').style.width = (stops.length ? Math.round(feitos / stops.length * 100) : 0) + '%';
-    let cred = 0, rec = 0; stops.forEach((s) => s.pedidos.forEach((p) => { if (p.pay === 'crediario') cred++; if (p.pay === 'receber') rec++; }));
+    let cred = 0, rec = 0; stops.forEach((s) => s.pedidos.forEach((p) => { if (requerAssinatura(s, p)) cred++; if (p.pay === 'receber') rec++; }));
     $('chips').innerHTML = '<span><b>' + cred + '</b> crediário p/ assinar</span><span><b>' + rec + '</b> a receber</span><span><b>' + (L.waits || []).filter((w) => !S.est.avisou[w.id]).length + '</b> aguardando cliente</span>';
     const locais = stops.map(localParada);
     const noBairro = filtroBairros(locais);
@@ -182,6 +182,18 @@
     h += (L.waits || []).map((w) => '<div class="espera"><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span><span>Obs.: ' + esc(w.obs) + '</span><button type="button" data-a="avisou" data-id="' + esc(w.id) + '">' + (S.est.avisou[w.id] ? 'Cliente avisou: entra na próxima pauta' : 'Cliente avisou que pode levar') + '</button></div>').join('') || '<p class="vazio">Nenhum.</p>';
     h += fechamento();
     $('main').innerHTML = h;
+  }
+
+function assinaturaNaObservacao(texto) {
+  const normal = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  return normal.split(/[.;\n]/).some(trecho => {
+    if (/\b(?:JA ASSINOU|JA ASSINAD[AO]|ASSINOU NA LOJA|NAO\b[^.;\n]*\bASSIN(?:AR|ARA|A)|(?:VAI ASSINAR|ASSINARA|ASSINA) NA LOJA)\b/.test(trecho)) return false;
+    return /\b(?:CLIENTE (?:VAI ASSINAR|ASSINARA|ASSINA NA ENTREGA)|ASSINAR NA ENTREGA|COLHER ASSINATURA NA ENTREGA)\b/.test(trecho);
+  });
+}
+
+  function requerAssinatura(s, p) {
+    return p.pay === 'crediario' && (p.assinatura_entrega === true || assinaturaNaObservacao(p.obs) || assinaturaNaObservacao(s.obs));
   }
 
   function enderecoParaMapa(texto, complemento) {
@@ -228,29 +240,33 @@
       (apelido ? '<div class="apelido-local">Local: ' + esc(apelido) + '</div>' : '') +
       (bairroNoEndereco ? '' : destaque) + '<div class="end">' +
       (bairroNoEndereco ? destaque + esc(restante) : esc(endereco)) + '</div></div></div>';
-    if (s.complemento) h += '<div class="obs"><b>Complemento:</b> ' + esc(s.complemento) + '</div>';
     if (s.prazo) h += '<span class="tag prazo">' + esc(s.prazo) + '</span>';
-    if (s.outroLocal) h += '<span class="tag outro">Entregar em outro endereço: ver obs.</span>';
+    h += '<div class="resumo-pedidos">' + s.pedidos.map(p => '<span class="resumo-pedido ' + (['pago', 'receber', 'crediario'].includes(p.pay) ? p.pay : 'conferir') + '">Pedido <b>' + esc(p.num) + '</b> · ' + esc(requerAssinatura(s, p) ? 'Crediário · Assinar na entrega' : PAY[p.pay] || PAY.conferir) + '</span>').join('') + '</div>';
+    if (s.outroLocal) h += '<span class="tag outro">Entregar em outro endereço: ver detalhes.</span>';
+    h += '<details class="detalhes-entrega" data-id="' + esc(s.id) + '"' + (S.ui.detalhes?.[s.id] ? ' open' : '') + '><summary><span class="quando-fechado">Ver detalhes da entrega</span><span class="quando-aberto">Recolher detalhes</span></summary><div class="detalhes-conteudo">';
+    if (s.flags && s.flags.length) h += '<div class="flags"><b>Cadastro para corrigir:</b> ' + esc(s.flags.join(' ')) + '</div>';
+    if (s.complemento) h += '<div class="obs"><b>Complemento:</b> ' + esc(s.complemento) + '</div>';
     if (s.obs) h += '<div class="obs"><b>Obs.:</b> ' + esc(s.obs) + '</div>';
     s.pedidos.forEach((p, j) => {
       const key = s.id + '-' + j;
       h += '<section class="ped ' + p.pay + '"><h3>Pedido ' + esc(p.num) + '<small>' + esc(p.data) + ' · ' + esc(p.vendedor) + '</small></h3><ul>' + p.itens.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>';
       if (p.jaLevou) h += '<span class="ja">Já levou na loja: ' + esc(p.jaLevou) + '</span>';
-      h += '<div class="pay"><b>' + esc(PAY[p.pay] || PAY.conferir) + '</b><span>' + esc(p.payNote) + '</span></div>';
+      const notaPagamento = p.pay === 'crediario' ? ({'Já assinou na loja. Fotografe a via assinada.':'Já assinou na loja.','Notinha. Confira a assinatura na via.':'Notinha.'}[p.payNote] || p.payNote) : p.payNote;
+      h += '<div class="pay"><b>' + esc(PAY[p.pay] || PAY.conferir) + '</b><span>' + esc(notaPagamento) + '</span></div>';
       if (p.pay === 'receber') {
         const f = S.est.forma[key] || '';
         h += '<span>' + (f ? 'Recebido em ' + f.toLowerCase() : 'Como o cliente pagou?') + '</span><div class="formas">' + ['Dinheiro', 'Pix', 'Cartão'].map((x) => '<button type="button" class="' + (f === x ? 'sel' : '') + '" data-a="forma" data-k="' + key + '" data-v="' + x + '">' + x + '</button>').join('') + '</div>';
       }
-      if (p.pay === 'crediario') {
+      if (requerAssinatura(s, p)) {
         const tem = !!S.est.nota[key];
-        h += '<span>A notinha vai grampeada: o cliente assina e você fotografa.</span>';
+        h += '<span>A observação pede assinatura na entrega. Confira a via: se já estiver assinada, não peça de novo. Fotografe a via assinada.</span>';
         h += '<label class="btn cam' + (tem ? ' tem' : '') + '">' + (tem ? 'Tirar outra foto' : 'Fotografar notinha assinada') + '<input type="file" accept="image/*" capture="environment" data-a="nota" data-k="' + key + '" data-s="' + esc(s.id) + '" data-p="' + esc(p.num) + '"></label>';
         if (tem && S.fotoUrl[key]) h += '<div class="thumb"><img src="' + S.fotoUrl[key] + '" alt="Notinha assinada">Notinha assinada e fotografada.</div>';
         else if (tem) h += '<div class="thumb">Notinha fotografada.</div>';
       }
       h += '</section>';
     });
-    if (s.flags && s.flags.length) h += '<div class="flags"><b>Cadastro para corrigir:</b> ' + esc(s.flags.join(' ')) + '</div>';
+
     (s.fones || []).forEach((f) => {
       h += '<div class="fone"><span>' + esc(f.label) + ': <b>' + esc(f.num) + '</b></span>' + (f.d ? '<a class="btn" href="' + waLink(f.d) + '">WhatsApp</a>' : '') + '<a class="btn" href="tel:' + esc(f.d || String(f.num).replace(/\D/g, '')) + '">Ligar</a></div>';
     });
@@ -259,6 +275,7 @@
         '</b></span><button type="button" data-a="copiarCoordenadas" data-id="' + esc(s.id) +
         '">Copiar coordenadas</button><span role="status"></span></div>';
     } else h += pedirLocal(s);
+    h += '</div></details>';
     // Ordem do destino: coordenadas → link do Google Maps salvo na ficha → texto do endereço.
     // Sem nenhum dos três, o botão não abre um Maps vazio: avisa que falta endereço.
     const link = /^https:\/\/(?:(?:www\.)?google\.[a-z.]+\/maps(?=[/?#]|$)|maps\.google\.[a-z.]+(?=[/?#]|$)|maps\.app\.goo\.gl(?=[/?#]|$)|goo\.gl\/maps(?=[/?#]|$))/i.test(s.link_maps || '') ? s.link_maps : '';
@@ -276,7 +293,7 @@
       : texto ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(texto) : '';
     const rotulo = hasLoc ? 'Navegar' : link ? 'Abrir local no mapa' : 'Buscar endereço';
     h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem endereço completo nesta entrega: consulte a notinha ou peça a localização.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '">' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
-    if (S.ui.block[s.id]) h += '<span class="aviso" role="status">Fotografe a notinha assinada do crediário antes de concluir.</span>';
+    if (S.ui.block[s.id]) h += '<span class="aviso" role="status">Há pedido de assinatura na observação. Fotografe a via assinada antes de concluir.</span>';
     if (falha) h += '<div class="falha" role="status"><b>Não entregue: ' + esc(falha) + '</b><span>A loja é avisada e o pedido volta para a pauta.</span><button type="button" data-a="undo" data-id="' + esc(s.id) + '">Desfazer</button></div>';
     else if (!done && S.ui.failOpen[s.id]) h += '<div class="motivos"><b>O que aconteceu?</b>' + MOTIVOS.map((m) => '<button type="button" data-a="motivo" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">' + esc(m) + '</button>').join('') + '<button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>';
     else if (!done) h += '<button type="button" data-a="abreFalha" data-id="' + esc(s.id) + '" style="color:#991b1b;border-color:#fca5a5">Não consegui entregar</button>';
@@ -297,15 +314,19 @@
     const nome = (s) => primeiro(s.nome) + ' (' + s.pedidos.map((p) => p.num).join(', ') + ')';
     const ent = st.filter((s) => S.est.done[s.id]), fal = st.filter((s) => S.est.falha[s.id]), pen = st.filter((s) => !S.est.done[s.id] && !S.est.falha[s.id]);
     let ct = 0, cf = 0; const rec = [];
-    ent.forEach((s) => s.pedidos.forEach((p, j) => { const k = s.id + '-' + j; if (p.pay === 'crediario') { ct++; if (S.est.nota[k]) cf++; } if (p.pay === 'receber') rec.push(p.num + ': ' + (S.est.forma[k] || 'forma não marcada') + ' · ' + p.payNote); }));
-    const linhas = ['Entregues: ' + (ent.map(nome).join(', ') || 'nenhuma'), 'Não entregues: ' + (fal.map((s) => nome(s) + ' – ' + S.est.falha[s.id].toLowerCase()).join('; ') || 'nenhuma'), 'Faltam: ' + (pen.map(nome).join(', ') || 'nenhuma'), 'Notinhas de crediário fotografadas: ' + cf + ' de ' + ct, 'Recebido na entrega: ' + (rec.join('; ') || 'nada')];
+    ent.forEach((s) => s.pedidos.forEach((p, j) => { const k = s.id + '-' + j; if (requerAssinatura(s, p)) { ct++; if (S.est.nota[k]) cf++; } if (p.pay === 'receber') rec.push(p.num + ': ' + (S.est.forma[k] || 'forma não marcada') + ' · ' + p.payNote); }));
+    const linhas = ['Entregues: ' + (ent.map(nome).join(', ') || 'nenhuma'), 'Não entregues: ' + (fal.map((s) => nome(s) + ' – ' + S.est.falha[s.id].toLowerCase()).join('; ') || 'nenhuma'), 'Faltam: ' + (pen.map(nome).join(', ') || 'nenhuma'), 'Assinaturas indicadas: fotos ' + cf + ' de ' + ct, 'Recebido na entrega: ' + (rec.join('; ') || 'nada')];
     const txt = '*Fechamento das entregas ' + S.data.split('-').reverse().join('/') + (S.motorista ? ' – ' + S.motorista : '') + '*\n' + linhas.map((l) => '• ' + l).join('\n');
     return '<section class="fecha"><h2>Fechamento do dia</h2><div class="nums"><div><b>' + ent.length + '</b>entregues</div><div><b>' + fal.length + '</b>não entregues</div><div><b>' + pen.length + '</b>faltam</div></div><ul>' + linhas.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul><a class="btn" href="' + waLink(LOJA_TEL, txt) + '">Enviar fechamento para a loja</a></section>';
   }
 
   /* ---------- ações ---------- */
   const achar = (id) => (S.lista.stops || []).find((s) => s.id === id);
-  const faltaFoto = (s) => s.pedidos.some((p, j) => p.pay === 'crediario' && !S.est.nota[s.id + '-' + j]);
+  const faltaFoto = (s) => s.pedidos.some((p, j) => requerAssinatura(s, p) && !S.est.nota[s.id + '-' + j]);
+  $('main').addEventListener('toggle', (ev) => {
+    const el = ev.target;
+    if (el.matches('.detalhes-entrega') && el.isConnected) (S.ui.detalhes ||= {})[el.dataset.id] = el.open;
+  }, true);
   $('main').addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-a]'); if (!b || b.tagName === 'INPUT') return;
     const a = b.dataset.a, id = b.dataset.id;
@@ -333,7 +354,7 @@
     }
     if (a === 'done') {
       const s = achar(id); const was = !!S.est.done[id];
-      if (!was && faltaFoto(s)) { S.ui.block[id] = true; return render(); }
+      if (!was && faltaFoto(s)) { S.ui.block[id] = true; S.ui.detalhes[id] = true; render(); return; }
       S.est.done[id] = !was; if (!was) delete S.est.falha[id]; S.ui.block[id] = false;
       await salvarEstado(); await registrar(was ? 'entrega_desfeita' : 'entregue', { parada: id, pedidos: s.pedidos.map((p) => p.num) });
     } else if (a === 'abreFalha') { S.ui.failOpen[id] = true; }

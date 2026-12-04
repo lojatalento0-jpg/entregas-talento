@@ -98,3 +98,15 @@ input.pin{font-size:28px;letter-spacing:.6em;text-align:center}
 .coordenadas [role="status"]:empty,.resumo-pauta:empty{display:none}
 .filtro-pendentes{align-self:flex-start}
 .filtro-pendentes[aria-pressed="true"]{background:var(--escuro);color:#fff;border-color:var(--escuro)}
+
+/* Cartão compacto: detalhes e ações secundárias só abrem sob demanda. */
+.resumo-pedidos{display:flex;flex-wrap:wrap;gap:6px}
+.resumo-pedido{font-size:13px;padding:4px 8px;border-radius:8px;background:#f3f5f8;overflow-wrap:anywhere}
+.resumo-pedido.pago{background:#f0fdf4;color:#14532d}
+.resumo-pedido.receber{background:#fffbeb;color:#713f12}
+.resumo-pedido.crediario{background:#eef2ff;color:#312e81}
+.detalhes-entrega{border-top:1px solid var(--line);padding-top:4px}
+.detalhes-entrega>summary{cursor:pointer;min-height:44px;padding:10px 4px;font-weight:700;color:var(--acc2)}
+.detalhes-entrega>summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:6px}
+.detalhes-conteudo{display:flex;flex-direction:column;gap:10px;padding:4px 0 8px}
+.detalhes-entrega:not([open]) .quando-aberto,.detalhes-entrega[open] .quando-fechado{display:none}
