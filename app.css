@@ -106,7 +106,12 @@ input.pin{font-size:28px;letter-spacing:.6em;text-align:center}
 .resumo-pedido.receber{background:#fffbeb;color:#713f12}
 .resumo-pedido.crediario{background:#eef2ff;color:#312e81}
 .detalhes-entrega{border-top:1px solid var(--line);padding-top:4px}
-.detalhes-entrega>summary{cursor:pointer;min-height:44px;padding:10px 4px;font-weight:700;color:var(--acc2)}
+.detalhes-entrega>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;cursor:pointer;min-height:48px;padding:12px 14px;font-weight:700;color:var(--acc2);background:#fff3f1;border:1px solid var(--acc2);border-radius:10px}
+.detalhes-entrega>summary::-webkit-details-marker{display:none}
+.detalhes-entrega>summary::after{content:'+';font-size:24px;line-height:1;flex-shrink:0}
+.detalhes-entrega[open]>summary{background:#fce5e1}
+.detalhes-entrega[open]>summary::after{content:'−'}
+.detalhes-entrega>summary:active{background:#f8d8d1}
 .detalhes-entrega>summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:6px}
 .detalhes-conteudo{display:flex;flex-direction:column;gap:10px;padding:4px 0 8px}
 .detalhes-entrega:not([open]) .quando-aberto,.detalhes-entrega[open] .quando-fechado{display:none}
