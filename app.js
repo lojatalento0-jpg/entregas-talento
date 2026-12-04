@@ -184,6 +184,21 @@
     $('main').innerHTML = h;
   }
 
+  function enderecoParaMapa(texto, complemento) {
+    let endereco = String(texto ?? '').trim();
+    // Referências da casa ficam no cartão, nunca no destino textual do Maps.
+    endereco = endereco.replace(/(?:^|[\s,;·]+)(?:COMPLEMENTO|COMPL\.?)\s*:\s*[\s\S]*?(?=\s+(?:BAIRRO|CIDADE|CEP|UF|ESTADO)\s*:|$)/gi, ' ');
+    const referencia = String(complemento ?? '').trim();
+    if (referencia) {
+      const literal = referencia.replace(/[.*+?^${}()|[\]\\]/g, '\\  function coordenadas(');
+      endereco = endereco.replace(new RegExp('(^|[,;·]\\s*)' + literal + '(?=\\s*[,;·]|$)', 'gi'), '$1');
+    }
+    return endereco.replace(/\b(?:ENDERE[ÇC]O|BAIRRO|CIDADE|CEP|UF|ESTADO|N[ÚU]MERO)\s*:\s*/gi, ', ')
+      .replace(/\s*([,;·])\s*(?:[,;·]\s*)+/g, '$1 ')
+      .replace(/\s*,\s*/g, ', ')
+      .replace(/^[\s,;·]+|[\s,;·]+$/g, '').replace(/\s+/g, ' ').trim();
+  }
+
   function coordenadas(s) {
     const ler = (valor, limite) => {
       if (typeof valor !== 'number' && (typeof valor !== 'string' || !/^[+-]?\d+(?:\.\d+)?$/.test(valor.trim()))) return null;
@@ -255,7 +270,7 @@
     const posApelido = partesLegadas.findIndex(p => apelido && normalizar(p) === normalizar(apelido));
     if (posApelido >= 0 && partesLegadas.length > 1) partesLegadas.splice(posApelido, 1);
     const opcoes = s.local_entrega ? [s.local_entrega.endereco] : [s.busca, partesLegadas.join(' · ')];
-    const texto = opcoes.map(t => String(t ?? '').trim()).find(t => t && !soRegiao(t)) || '';
+    const texto = opcoes.map(t => enderecoParaMapa(t, s.complemento)).find(t => t && !soRegiao(t)) || '';
     const maps = hasLoc ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + ponto
       : link ? link
       : texto ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(texto) : '';
