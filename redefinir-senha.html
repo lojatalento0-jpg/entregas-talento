@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Redefinir senha · Talento</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f5f5f5;color:#222;margin:0;padding:24px}main{max-width:420px;margin:8vh auto;background:white;padding:28px;border-radius:12px}h1{font-size:26px}label{display:block;margin:18px 0 6px}input,button{box-sizing:border-box;width:100%;padding:13px;font:inherit;border-radius:6px;border:1px solid #aaa}button{margin-top:20px;background:#b92323;color:white;border:0;cursor:pointer}button:disabled{opacity:.5}p{line-height:1.5}a{color:#a21e1e}[hidden]{display:none}
+</style>
+</head>
+<body><main>
+<h1>Redefinir senha</h1>
+<p id="status" role="status">Verificando o link de recuperação…</p>
+<form id="change" hidden>
+<label for="password">Nova senha</label><input id="password" type="password" autocomplete="new-password" minlength="8" required>
+<label for="confirmation">Confirme a nova senha</label><input id="confirmation" type="password" autocomplete="new-password" minlength="8" required>
+<button id="save">Salvar nova senha</button>
+</form>
+<form id="request" hidden>
+<label for="email">E-mail cadastrado no aplicativo</label><input id="email" type="email" autocomplete="email" required>
+<button id="send">Enviar link de recuperação</button>
+</form>
+<p><a href="./">Voltar ao aplicativo</a></p>
+</main>
+<script src="config.js?v=18"></script>
+<script>
+'use strict';
+const cfg = window.TALENTO_CFG || {};
+const statusText = document.getElementById('status');
+const change = document.getElementById('change');
+const request = document.getElementById('request');
+const fragment = new URLSearchParams(location.hash.slice(1));
+let accessToken = fragment.get('type') === 'recovery' ? fragment.get('access_token') : null;
+const expiresAt = Number(fragment.get('expires_at'));
+history.replaceState(null, '', location.pathname);
+if (!cfg.supabaseUrl || !cfg.anonKey) {
+  statusText.textContent = 'Configuração indisponível. Entre em contato com a loja.';
+} else if (accessToken && (!expiresAt || expiresAt > Date.now()/1000)) {
+  statusText.textContent = 'Escolha uma senha com pelo menos 8 caracteres.';
+  change.hidden = false;
+} else {
+  accessToken = null;
+  statusText.textContent = 'Informe seu e-mail para receber um novo link de recuperação.';
+  request.hidden = false;
+}
+request.addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = document.getElementById('send');
+  button.disabled = true;
+  try {
+    const redirect = new URL('redefinir-senha.html', location.href).href;
+    const response = await fetch(cfg.supabaseUrl + '/auth/v1/recover?redirect_to=' + encodeURIComponent(redirect), {
+      method: 'POST', headers: {apikey:cfg.anonKey,'Content-Type':'application/json'},
+      body: JSON.stringify({email:document.getElementById('email').value.trim()})
+    });
+    if (!response.ok) throw new Error();
+    statusText.textContent = 'Se o e-mail estiver cadastrado, você receberá o link. Abra a mensagem mais recente.';
+  } catch {
+    statusText.textContent = 'Não foi possível enviar agora. Aguarde alguns minutos e tente novamente.';
+  } finally {button.disabled = false;}
+});
+change.addEventListener('submit', async event => {
+  event.preventDefault();
+  const password = document.getElementById('password');
+  const confirmation = document.getElementById('confirmation');
+  if (password.value !== confirmation.value) {
+    statusText.textContent = 'As senhas precisam ser iguais.';
+    return;
+  }
+  const button = document.getElementById('save');
+  button.disabled = true;
+  try {
+    const response = await fetch(cfg.supabaseUrl + '/auth/v1/user', {
+      method:'PUT',headers:{apikey:cfg.anonKey,Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
+      body:JSON.stringify({password:password.value})
+    });
+    if (!response.ok) {
+      const failure = await response.json().catch(()=>({}));
+      if (response.status === 401 || response.status === 403) {
+        change.hidden = true; request.hidden = false; accessToken = null;
+        statusText.textContent = 'O link expirou. Solicite um novo abaixo.';
+      } else {
+        statusText.textContent = ['weak_password','same_password'].includes(failure.code)
+          ? 'Escolha outra senha, mais forte e diferente da anterior.'
+          : 'Não foi possível salvar. Tente novamente ou solicite um novo link.';
+      }
+      return;
+    }
+    // Encerrar a sessão de recuperação depois de atualizar a senha.
+    await fetch(cfg.supabaseUrl+'/auth/v1/logout?scope=local', {
+      method:'POST',headers:{apikey:cfg.anonKey,Authorization:'Bearer '+accessToken}
+    }).catch(()=>{});
+    accessToken = null; change.reset(); change.hidden = true;
+    statusText.textContent = 'Senha atualizada. Volte ao aplicativo e entre com a nova senha.';
+  } catch {
+    statusText.textContent = 'Falha de conexão. Confira a internet e tente novamente.';
+  } finally {password.value='';confirmation.value='';button.disabled=false;}
+});
+</script></body></html>
