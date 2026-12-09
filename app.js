@@ -157,6 +157,7 @@
 
   function render() {
     pintarSinal();
+    if (S.ui.amanha) { pintarAmanha(); return; }
     const L = S.lista;
     if (!L) { S.ui.bairro = null; $('main').innerHTML = '<p class="vazio">Ainda não há lista para hoje. Abra o app no Wi-Fi da loja depois que a pauta for carregada.</p>'; return; }
     const stops = L.stops || [];
@@ -556,6 +557,40 @@ function assinaturaNaObservacao(texto) {
       return 'erro';
     } finally { atualizando = false; }
   }
+  /* 09/12: consulta da lista do próximo dia de entrega (domingo pula para segunda). Só leitura: nada é marcado. */
+  const proximoDia = () => { const d = new Date(hoje() + 'T12:00:00'); d.setDate(d.getDate() + (d.getDay() === 6 ? 2 : 1)); return d.toISOString().slice(0, 10); };
+  function pintarAmanha() {
+    const A = S.ui.amanha, dia = A.data.slice(8) + '/' + A.data.slice(5, 7);
+    let h = '<div class="consulta"><b>Entregas de ' + dia + ' · só para consulta</b><br>Não dá para marcar nada aqui. A lista ainda pode mudar até lá.</div>';
+    if (A.erro) h += '<p class="vazio">' + esc(A.erro) + '</p>';
+    else if (!A.lista) h += '<p class="vazio">Carregando…</p>';
+    else {
+      const stops = A.lista.stops || [];
+      if (!stops.length) h += '<p class="vazio">Nenhuma entrega programada para ' + dia + ' ainda.</p>';
+      stops.forEach((s, i) => {
+        const regiao = [s.bairro, s.cidade].map((x) => String(x ?? '').trim()).filter(Boolean).join(' · ');
+        h += '<article class="card"><div class="cab"><div class="n"><i>' + (i + 1) + '</i></div><div><h2>' + esc(s.nome) + '</h2>' +
+          (regiao ? '<div class="end">' + esc(regiao) + '</div>' : '') + '</div></div>' +
+          (s.veio_de ? '<span class="tag ontem">Sobrou de hoje · se entregar hoje, marque na lista de hoje</span>' : '') +
+          '<div class="resumo-pedidos">' + (s.pedidos || []).map((p) => '<span class="resumo-pedido conferir">Pedido <b>' + esc(p.num) + '</b></span>').join('') + '</div></article>';
+      });
+    }
+    $('main').innerHTML = h;
+  }
+  (function () {
+    const b = $('amanha'); if (!b) return;
+    const voltar = () => { S.ui.amanha = null; b.textContent = 'Amanhã'; b.setAttribute('aria-pressed', 'false'); $('titulo').textContent = 'Entregas de hoje'; render(); };
+    b.addEventListener('click', async () => {
+      if (S.ui.amanha) { voltar(); return; }
+      const data = proximoDia(), A = S.ui.amanha = { data: data, lista: null, erro: '' };
+      b.textContent = 'Voltar a hoje'; b.setAttribute('aria-pressed', 'true'); $('titulo').textContent = 'Entregas de ' + data.slice(8) + '/' + data.slice(5, 7); render();
+      try {
+        if (DEMO) A.lista = await (await fetch('demo.json')).json();
+        else { const r = await api('/rest/v1/listas?data=eq.' + data + '&select=conteudo&order=atualizado_em.desc&limit=1'); const j = await r.json(); A.lista = j.length ? j[0].conteudo : { stops: [] }; }
+      } catch (e) { A.erro = navigator.onLine === false ? 'Sem internet. Tente de novo com sinal.' : 'Não consegui buscar a lista. Tente de novo.'; }
+      if (S.ui.amanha === A) render();
+    });
+  })();
   /* Atualização manual da pauta e dos registros locais. */
   (function () {
     const b = $('atualizar'); if (!b) return;
