@@ -6,7 +6,7 @@
   const CFG = window.TALENTO_CFG || {};
   const DEMO = !CFG.supabaseUrl || !CFG.anonKey;
   const LOJA_TEL = CFG.grupoLoja || '';
-  const MOTIVOS = ['Cliente não estava', 'Endereço não encontrado', 'Cliente pediu para outro dia', 'Material errado ou faltando', 'Sem acesso para o caminhão'];
+  const MOTIVOS = ['Cliente não estava', 'Endereço não encontrado', 'Cliente pediu para outro dia', 'Entrega não é para hoje (data errada)', 'Material errado ou faltando', 'Sem acesso para o caminhão'];
   const PAY = { pago: 'Pago no balcão', receber: 'Receber na entrega', crediario: 'Crediário', conferir: 'Conferir pagamento na notinha' };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
