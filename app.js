@@ -6,6 +6,7 @@
   const CFG = window.TALENTO_CFG || {};
   const DEMO = !CFG.supabaseUrl || !CFG.anonKey;
   const LOJA_TEL = CFG.grupoLoja || '';
+  const MOTIVOS_COM_DATA = ['Cliente pediu para outro dia', 'Entrega não é para hoje (data errada)']; // 09/12: o motorista informa a data certa
   const MOTIVOS = ['Cliente não estava', 'Endereço não encontrado', 'Cliente pediu para outro dia', 'Entrega não é para hoje (data errada)', 'Material errado ou faltando', 'Sem acesso para o caminhão'];
   const PAY = { pago: 'Pago no balcão', receber: 'Receber na entrega', crediario: 'Crediário', conferir: 'Conferir pagamento na notinha' };
   const $ = (id) => document.getElementById(id);
@@ -297,6 +298,7 @@ function assinaturaNaObservacao(texto) {
     h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem endereço completo nesta entrega: consulte a notinha ou peça a localização.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '">' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
     if (S.ui.block[s.id]) h += '<span class="aviso" role="status">Há pedido de assinatura na observação. Fotografe a via assinada antes de concluir.</span>';
     if (falha) h += '<div class="falha" role="status"><b>Não entregue: ' + esc(falha) + '</b><span>A loja é avisada e o pedido volta para a pauta.</span><button type="button" data-a="undo" data-id="' + esc(s.id) + '">Desfazer</button></div>';
+    else if (!done && S.ui.dataOpen && S.ui.dataOpen[s.id]) { const m = S.ui.dataOpen[s.id], am = new Date(hoje() + 'T12:00:00'); am.setDate(am.getDate() + 1); h += '<div class="motivos"><b>' + esc(m) + '</b><label>Para quando é a entrega?<input type="date" id="nd-' + esc(s.id) + '" min="' + am.toISOString().slice(0, 10) + '"></label><span class="aviso" role="status" id="ndm-' + esc(s.id) + '"></span><button type="button" data-a="motivoData" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">Enviar com esta data</button><button type="button" data-a="motivo" data-semdata="1" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">Não sei a data</button><button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>'; }
     else if (!done && S.ui.failOpen[s.id]) h += '<div class="motivos"><b>O que aconteceu?</b>' + MOTIVOS.map((m) => '<button type="button" data-a="motivo" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">' + esc(m) + '</button>').join('') + '<button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>';
     else if (!done) h += '<button type="button" data-a="abreFalha" data-id="' + esc(s.id) + '" style="color:#991b1b;border-color:#fca5a5">Não consegui entregar</button>';
     return h + '</article>';
@@ -360,10 +362,14 @@ function assinaturaNaObservacao(texto) {
       S.est.done[id] = !was; if (!was) delete S.est.falha[id]; S.ui.block[id] = false;
       await salvarEstado(); await registrar(was ? 'entrega_desfeita' : 'entregue', { parada: id, pedidos: s.pedidos.map((p) => p.num) });
     } else if (a === 'abreFalha') { S.ui.failOpen[id] = true; }
-    else if (a === 'fechaFalha') { S.ui.failOpen[id] = false; }
-    else if (a === 'motivo') {
-      const s = achar(id); S.est.falha[id] = b.dataset.v; S.est.done[id] = false; S.ui.failOpen[id] = false;
-      await salvarEstado(); await registrar('nao_entregue', { parada: id, pedidos: s.pedidos.map((p) => p.num), motivo: b.dataset.v });
+    else if (a === 'fechaFalha') { S.ui.failOpen[id] = false; if (S.ui.dataOpen) delete S.ui.dataOpen[id]; }
+    else if (a === 'motivo' && MOTIVOS_COM_DATA.includes(b.dataset.v) && !b.dataset.semdata) { S.ui.failOpen[id] = false; (S.ui.dataOpen = S.ui.dataOpen || {})[id] = b.dataset.v; }
+    else if (a === 'motivo' || a === 'motivoData') {
+      let nova = '';
+      if (a === 'motivoData') { const inp = $('nd-' + id); nova = inp ? inp.value : ''; if (!/^\d{4}-\d{2}-\d{2}$/.test(nova) || nova <= hoje()) { const m = $('ndm-' + id); if (m) m.textContent = 'Escolha uma data a partir de amanhã.'; if (inp) inp.focus(); return; } }
+      const s = achar(id); S.est.falha[id] = b.dataset.v + (nova ? ' · para ' + nova.slice(8) + '/' + nova.slice(5, 7) : ''); S.est.done[id] = false; S.ui.failOpen[id] = false; if (S.ui.dataOpen) delete S.ui.dataOpen[id];
+      const dados = { parada: id, pedidos: s.pedidos.map((p) => p.num), motivo: b.dataset.v }; if (nova) dados.nova_data = nova;
+      await salvarEstado(); await registrar('nao_entregue', dados);
     } else if (a === 'undo') {
       const s = achar(id); delete S.est.falha[id];
       await salvarEstado(); await registrar('falha_desfeita', { parada: id, pedidos: s.pedidos.map((p) => p.num) });
