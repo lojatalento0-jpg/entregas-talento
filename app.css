@@ -23,7 +23,7 @@ main{padding:10px 10px calc(env(safe-area-inset-bottom) + 40px);display:flex;fle
 .n.semloc{background:#fff3e0;color:#6b3a00}.n.ok{background:#dcfce7;color:#166534}.n.err{background:#fee2e2;color:#7f1d1d}
 h2{margin:0;font-size:clamp(15px,4.4vw,18px);line-height:1.25}.end{font-size:13px;color:var(--mute)}
 .tag{align-self:flex-start;font-size:13px;font-weight:700;padding:3px 10px;border-radius:10px}
-.tag.prazo{background:#fee2e2;color:#7f1d1d}.tag.outro{background:#fef3c7;color:#713f12}
+.tag.prazo{background:#fee2e2;color:#7f1d1d}.tag.ontem{background:#dbeafe;color:#1e3a8a}.tag.outro{background:#fef3c7;color:#713f12}
 .obs{background:#f3f5f8;border-radius:10px;padding:8px 10px;font-size:14px}
 .ped{border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;border:1px solid}
 .ped.pago{background:#f0fdf4;border-color:#86efac;color:#14532d}.ped.receber{background:#fffbeb;border-color:#f5c451;color:#713f12}.ped.crediario{background:#eef2ff;border-color:#a5b4fc;color:#312e81}
