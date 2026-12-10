@@ -129,6 +129,7 @@
   async function sincronizar() {
     if (DEMO || sincronizando || !navigator.onLine || !S.sess) return pintarSinal();
     sincronizando = true; pintarSinal();
+    let refreshMarks = false;
     try {
       const itens = (await filaAll()).sort((a, b) => a.ts < b.ts ? -1 : 1);
       const marcasPorData = {};
@@ -138,7 +139,7 @@
         const parada = e.dados && e.dados.parada;
         const atual = parada && marcas[parada];
         if (TIPOS_STATUS.has(e.tipo) && atual && ['entregue', 'nao_entregue'].includes(atual.tipo) && atual.motorista_id !== S.sess.user.id) {
-          if (e.data === S.data) S.conflito[parada] = true;
+          if (e.data === S.data) { S.conflito[parada] = true; refreshMarks = true; }
           continue;
         }
         let foto_path = null;
@@ -151,11 +152,14 @@
         }
         await api('/rest/v1/eventos?on_conflict=client_id', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ client_id: e.id, data: e.data, tipo: e.tipo, dados: e.dados, foto_path: foto_path, criado_no_celular: e.ts }) });
         await filaDel(e.id);
-        if (TIPOS_STATUS.has(e.tipo)) aplicarEvento(marcas, { tipo: e.tipo, dados: e.dados, motorista_id: S.sess.user.id });
+        if (TIPOS_STATUS.has(e.tipo)) {
+          aplicarEvento(marcas, { tipo: e.tipo, dados: e.dados, motorista_id: S.sess.user.id });
+          if (e.data === S.data) refreshMarks = true;
+        }
       }
     } catch (err) { console.warn('sync', err); }
     sincronizando = false; await contarFila();
-    if (S.lista && navigator.onLine) {
+    if (refreshMarks && S.lista && navigator.onLine) {
       try { await atualizarMarcacoes(); } catch (err) { console.warn('marcacoes', err); }
     }
   }
