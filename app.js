@@ -38,7 +38,7 @@
   const fotoSet = (k, b) => tx('fotos', 'readwrite', (s) => s.put(b, k));
 
   /* ---------- estado ---------- */
-  let S = { data: hoje(), lista: null, pautaAtualizadaEm: null, pautaConferidaEm: null, resumoPauta: '', est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, ui: { failOpen: {}, block: {}, bairro: null, soPendentes: false, detalhes: {} }, fila: 0, sess: null, fotoUrl: {} };
+  let S = { data: hoje(), lista: null, pautaAtualizadaEm: null, pautaConferidaEm: null, resumoPauta: '', est: { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} }, marcas: {}, conflito: {}, ui: { failOpen: {}, block: {}, bairro: null, soPendentes: false, detalhes: {} }, fila: 0, sess: null, fotoUrl: {} };
   const estKey = () => 'estado-' + S.data;
   async function salvarEstado() { await kvSet(estKey(), S.est); }
 
@@ -68,6 +68,57 @@
     return j.length ? j[0] : null;
   }
 
+  const TIPOS_STATUS = new Set(['entregue', 'entrega_desfeita', 'nao_entregue', 'falha_desfeita']);
+  function aplicarEvento(marcas, e) {
+    const dados = e.dados || e;
+    const parada = dados.parada;
+    if (!TIPOS_STATUS.has(e.tipo) || !parada) return;
+    const nova = dados.nova_data || '';
+    const motivo = (dados.motivo || '') + (/^\d{4}-\d{2}-\d{2}$/.test(nova) ? ' · para ' + nova.slice(8) + '/' + nova.slice(5, 7) : '');
+    marcas[parada] = { tipo: e.tipo, motivo, motorista_id: e.motorista_id || '' };
+  }
+  async function buscarMarcacoes(data = S.data) {
+    const marcas = {};
+    for (let inicio = 0; ; inicio += 500) {
+      const url = '/rest/v1/marcacoes_equipe?data=eq.' + data + '&select=evento_id,tipo,parada,motivo,nova_data,motorista_id&order=evento_id.asc&limit=500&offset=' + inicio;
+      const eventos = await (await api(url)).json();
+      eventos.forEach(e => aplicarEvento(marcas, e));
+      if (eventos.length < 500) break;
+    }
+    return marcas;
+  }
+  async function atualizarMarcacoes() {
+    if (DEMO || !S.sess || !navigator.onLine) return 'offline';
+    const marcas = await buscarMarcacoes();
+    const pendentes = (await filaAll()).filter(e => e.data === S.data).sort((a, b) => a.ts.localeCompare(b.ts));
+    S.marcas = marcas;
+    S.conflito = {};
+    S.est.done = {}; S.est.falha = {};
+    for (const [id, marca] of Object.entries(marcas)) {
+      if (marca.tipo === 'entregue') S.est.done[id] = true;
+      if (marca.tipo === 'nao_entregue') S.est.falha[id] = marca.motivo;
+    }
+    pendentes.forEach(e => {
+      const id = e.dados && e.dados.parada;
+      if (!id || !TIPOS_STATUS.has(e.tipo)) return;
+      const atual = marcas[id];
+      if (atual && ['entregue', 'nao_entregue'].includes(atual.tipo) && atual.motorista_id !== S.sess.user.id) {
+        S.conflito[id] = true;
+        return;
+      }
+      if (e.tipo === 'entregue') { S.est.done[id] = true; delete S.est.falha[id]; }
+      if (e.tipo === 'nao_entregue') {
+        const nova = e.dados.nova_data || '';
+        S.est.falha[id] = (e.dados.motivo || '') + (/^\d{4}-\d{2}-\d{2}$/.test(nova) ? ' · para ' + nova.slice(8) + '/' + nova.slice(5, 7) : '');
+        delete S.est.done[id];
+      }
+      if (e.tipo === 'entrega_desfeita') delete S.est.done[id];
+      if (e.tipo === 'falha_desfeita') delete S.est.falha[id];
+    });
+    await salvarEstado(); render();
+    return 'ok';
+  }
+
   /* ---------- fila de envio ---------- */
   async function registrar(tipo, dados, fotoKey) {
     const e = { id: uid(), tipo: tipo, data: S.data, ts: new Date().toISOString(), dados: dados, foto: fotoKey || null };
@@ -80,7 +131,16 @@
     sincronizando = true; pintarSinal();
     try {
       const itens = (await filaAll()).sort((a, b) => a.ts < b.ts ? -1 : 1);
+      const marcasPorData = {};
       for (const e of itens) {
+        if (TIPOS_STATUS.has(e.tipo) && !marcasPorData[e.data]) marcasPorData[e.data] = await buscarMarcacoes(e.data);
+        const marcas = marcasPorData[e.data] || {};
+        const parada = e.dados && e.dados.parada;
+        const atual = parada && marcas[parada];
+        if (TIPOS_STATUS.has(e.tipo) && atual && ['entregue', 'nao_entregue'].includes(atual.tipo) && atual.motorista_id !== S.sess.user.id) {
+          if (e.data === S.data) S.conflito[parada] = true;
+          continue;
+        }
         let foto_path = null;
         if (e.foto) {
           const blob = await fotoGet(e.foto);
@@ -91,9 +151,13 @@
         }
         await api('/rest/v1/eventos?on_conflict=client_id', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ client_id: e.id, data: e.data, tipo: e.tipo, dados: e.dados, foto_path: foto_path, criado_no_celular: e.ts }) });
         await filaDel(e.id);
+        if (TIPOS_STATUS.has(e.tipo)) aplicarEvento(marcas, { tipo: e.tipo, dados: e.dados, motorista_id: S.sess.user.id });
       }
     } catch (err) { console.warn('sync', err); }
     sincronizando = false; await contarFila();
+    if (S.lista && navigator.onLine) {
+      try { await atualizarMarcacoes(); } catch (err) { console.warn('marcacoes', err); }
+    }
   }
   window.addEventListener('online', sincronizar);
   setInterval(sincronizar, 60000);
@@ -225,6 +289,7 @@ function assinaturaNaObservacao(texto) {
 
   function cardParada(s, i, bairro) {
     const done = !!S.est.done[s.id], falha = S.est.falha[s.id] || '';
+    const marca = S.marcas[s.id], deOutro = marca && marca.motorista_id !== S.sess?.user?.id && ['entregue', 'nao_entregue'].includes(marca.tipo);
     const ponto = coordenadas(s), hasLoc = Boolean(ponto);
     const cls = done ? 'ok' : falha ? 'err' : hasLoc ? '' : 'semloc';
     const apelido = String(s.local_entrega?.nome || s.locNote || '').trim();
@@ -295,12 +360,14 @@ function assinaturaNaObservacao(texto) {
       : link ? link
       : texto ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(texto) : '';
     const rotulo = hasLoc ? 'Navegar' : link ? 'Abrir local no mapa' : 'Buscar endereço';
-    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem endereço completo nesta entrega: consulte a notinha ou peça a localização.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '">' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
+    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem endereço completo nesta entrega: consulte a notinha ou peça a localização.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
+    if (deOutro) h += '<p class="aviso" role="status">' + (done ? 'Já entregue' : 'Já marcada como não entregue') + ' por outro motorista.</p>';
+    if (S.conflito[s.id]) h += '<p class="aviso" role="alert">Há uma marcação deste celular aguardando revisão: outro motorista já marcou esta entrega. Ela não será enviada automaticamente.</p>';
     if (S.ui.block[s.id]) h += '<span class="aviso" role="status">Há pedido de assinatura na observação. Fotografe a via assinada antes de concluir.</span>';
     if (falha) h += '<div class="falha" role="status"><b>Não entregue: ' + esc(falha) + '</b><span>A loja é avisada e o pedido volta para a pauta.</span><button type="button" data-a="undo" data-id="' + esc(s.id) + '">Desfazer</button></div>';
     else if (!done && S.ui.dataOpen && S.ui.dataOpen[s.id]) { const m = S.ui.dataOpen[s.id], am = new Date(hoje() + 'T12:00:00'); am.setDate(am.getDate() + 1); h += '<div class="motivos"><b>' + esc(m) + '</b><label>Para quando é a entrega?<input type="date" id="nd-' + esc(s.id) + '" min="' + am.toISOString().slice(0, 10) + '"></label><span class="aviso" role="status" id="ndm-' + esc(s.id) + '"></span><button type="button" data-a="motivoData" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">Enviar com esta data</button><button type="button" data-a="motivo" data-semdata="1" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">Não sei a data</button><button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>'; }
     else if (!done && S.ui.failOpen[s.id]) h += '<div class="motivos"><b>O que aconteceu?</b>' + MOTIVOS.map((m) => '<button type="button" data-a="motivo" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">' + esc(m) + '</button>').join('') + '<button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>';
-    else if (!done) h += '<button type="button" data-a="abreFalha" data-id="' + esc(s.id) + '" style="color:#991b1b;border-color:#fca5a5">Não consegui entregar</button>';
+    else if (!done && !deOutro) h += '<button type="button" data-a="abreFalha" data-id="' + esc(s.id) + '" style="color:#991b1b;border-color:#fca5a5">Não consegui entregar</button>';
     return h + '</article>';
   }
 
@@ -327,6 +394,22 @@ function assinaturaNaObservacao(texto) {
   /* ---------- ações ---------- */
   const achar = (id) => (S.lista.stops || []).find((s) => s.id === id);
   const faltaFoto = (s) => s.pedidos.some((p, j) => requerAssinatura(s, p) && !S.est.nota[s.id + '-' + j]);
+  async function marcaDeOutro(id) {
+    if (DEMO || !navigator.onLine) return false;
+    try {
+      await atualizarMarcacoes();
+      const marca = S.marcas[id];
+      if (marca && marca.motorista_id !== S.sess.user.id && ['entregue', 'nao_entregue'].includes(marca.tipo)) {
+        alert('Outro motorista já marcou esta entrega. Confira a informação atualizada.');
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn('marcacoes', err);
+      alert('Não consegui conferir as marcações da equipe. Tente de novo com internet.');
+      return true;
+    }
+  }
   $('main').addEventListener('toggle', (ev) => {
     const el = ev.target;
     if (el.matches('.detalhes-entrega') && el.isConnected) (S.ui.detalhes ||= {})[el.dataset.id] = el.open;
@@ -357,6 +440,7 @@ function assinaturaNaObservacao(texto) {
       return;
     }
     if (a === 'done') {
+      if (await marcaDeOutro(id)) return;
       const s = achar(id); const was = !!S.est.done[id];
       if (!was && faltaFoto(s)) { S.ui.block[id] = true; S.ui.detalhes[id] = true; render(); return; }
       S.est.done[id] = !was; if (!was) delete S.est.falha[id]; S.ui.block[id] = false;
@@ -365,12 +449,14 @@ function assinaturaNaObservacao(texto) {
     else if (a === 'fechaFalha') { S.ui.failOpen[id] = false; if (S.ui.dataOpen) delete S.ui.dataOpen[id]; }
     else if (a === 'motivo' && MOTIVOS_COM_DATA.includes(b.dataset.v) && !b.dataset.semdata) { S.ui.failOpen[id] = false; (S.ui.dataOpen = S.ui.dataOpen || {})[id] = b.dataset.v; }
     else if (a === 'motivo' || a === 'motivoData') {
+      if (await marcaDeOutro(id)) return;
       let nova = '';
       if (a === 'motivoData') { const inp = $('nd-' + id); nova = inp ? inp.value : ''; if (!/^\d{4}-\d{2}-\d{2}$/.test(nova) || nova <= hoje()) { const m = $('ndm-' + id); if (m) m.textContent = 'Escolha uma data a partir de amanhã.'; if (inp) inp.focus(); return; } }
       const s = achar(id); S.est.falha[id] = b.dataset.v + (nova ? ' · para ' + nova.slice(8) + '/' + nova.slice(5, 7) : ''); S.est.done[id] = false; S.ui.failOpen[id] = false; if (S.ui.dataOpen) delete S.ui.dataOpen[id];
       const dados = { parada: id, pedidos: s.pedidos.map((p) => p.num), motivo: b.dataset.v }; if (nova) dados.nova_data = nova;
       await salvarEstado(); await registrar('nao_entregue', dados);
     } else if (a === 'undo') {
+      if (await marcaDeOutro(id)) return;
       const s = achar(id); delete S.est.falha[id];
       await salvarEstado(); await registrar('falha_desfeita', { parada: id, pedidos: s.pedidos.map((p) => p.num) });
     } else if (a === 'forma') {
@@ -536,6 +622,7 @@ function assinaturaNaObservacao(texto) {
       S.ui.bairro = null;
       S.ui.soPendentes = false;
       S.data = hoje(); S.est = (await kvGet(estKey())) || { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} };
+      S.marcas = {}; S.conflito = {};
       S.lista = await kvGet('lista-' + S.data);
       const info = await kvGet('lista-info-' + S.data) || {};
       S.pautaAtualizadaEm = info.atualizadaEm || null; S.pautaConferidaEm = info.conferidaEm || null;
@@ -554,9 +641,10 @@ function assinaturaNaObservacao(texto) {
         S.lista = nova; S.pautaAtualizadaEm = atualizadaEm || null; S.pautaConferidaEm = new Date().toISOString();
         await kvSet('lista-' + S.data, nova);
         await kvSet('lista-info-' + S.data, { atualizadaEm: S.pautaAtualizadaEm, conferidaEm: S.pautaConferidaEm, resumo: S.resumoPauta });
-        if (mudou) render(); else pintarPauta();
+        if (DEMO) { if (mudou) render(); else pintarPauta(); }
+        else await atualizarMarcacoes();
         return mudou ? 'mudou' : 'igual';
-      } else { S.pautaConferidaEm = new Date().toISOString(); pintarPauta(); if (!S.lista) render(); return 'igual'; }
+      } else { S.pautaConferidaEm = new Date().toISOString(); if (!DEMO) await atualizarMarcacoes(); else pintarPauta(); if (!S.lista) render(); return 'igual'; }
     } catch (e) {
       console.warn('lista', e);
       if (/Sess[aã]o expirada/.test(String(e && e.message))) { await sairDoCelular('Sua sessão expirou. Entre de novo com e-mail e senha.'); return 'sessao'; }
@@ -633,3 +721,4 @@ function assinaturaNaObservacao(texto) {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   iniciar();
 })();
+
