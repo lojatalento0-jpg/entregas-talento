@@ -115,3 +115,5 @@ input.pin{font-size:28px;letter-spacing:.6em;text-align:center}
 .detalhes-entrega>summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:6px}
 .detalhes-conteudo{display:flex;flex-direction:column;gap:10px;padding:4px 0 8px}
 .detalhes-entrega:not([open]) .quando-aberto,.detalhes-entrega[open] .quando-fechado{display:none}
+
+.foto-local{margin:8px 0}.foto-local img{display:block;width:100%;max-height:60vh;object-fit:contain;border-radius:8px;background:#eee}.foto-local figcaption{font-size:13px;margin-top:4px}.tag.foto{background:#e3f0ff;color:#0b4a8b}

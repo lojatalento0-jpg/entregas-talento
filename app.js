@@ -315,10 +315,13 @@ function assinaturaNaObservacao(texto) {
     if (s.veio_de) { const ont = new Date(hoje() + 'T12:00:00'); ont.setDate(ont.getDate() - 1); const dd = s.veio_de.slice(8) + '/' + s.veio_de.slice(5, 7); h += '<span class="tag ontem">' + (s.veio_de === ont.toISOString().slice(0, 10) ? 'DE ONTEM' : 'ATRASADA') + ' · ' + dd + ' · não foi entregue</span>'; }
     h += '<div class="resumo-pedidos">' + s.pedidos.map(p => '<span class="resumo-pedido ' + (['pago', 'receber', 'crediario'].includes(p.pay) ? p.pay : 'conferir') + '">Pedido <b>' + esc(p.num) + '</b> · ' + esc(requerAssinatura(s, p) ? 'Crediário · Assinar na entrega' : PAY[p.pay] || PAY.conferir) + '</span>').join('') + '</div>';
     if (s.outroLocal) h += '<span class="tag outro">Entregar em outro endereço: ver detalhes.</span>';
+    const fotoLocal = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(s.foto_local || '') ? s.foto_local : '';
+    if (fotoLocal) h += '<span class="tag foto">Tem foto do local: ver detalhes.</span>';
     h += '<details class="detalhes-entrega" data-id="' + esc(s.id) + '"' + (S.ui.detalhes?.[s.id] ? ' open' : '') + '><summary><span class="quando-fechado">Ver detalhes da entrega</span><span class="quando-aberto">Recolher detalhes</span></summary><div class="detalhes-conteudo">';
     if (s.flags && s.flags.length) h += '<div class="flags"><b>Cadastro para corrigir:</b> ' + esc(s.flags.join(' ')) + '</div>';
     if (s.complemento) h += '<div class="obs"><b>Complemento:</b> ' + esc(s.complemento) + '</div>';
     if (s.obs) h += '<div class="obs"><b>Obs.:</b> ' + esc(s.obs) + '</div>';
+    if (fotoLocal) h += '<figure class="foto-local"><img src="' + fotoLocal + '" alt="Foto do local de entrega" loading="lazy"><figcaption>Foto do local (enviada pelo cliente)</figcaption></figure>';
     s.pedidos.forEach((p, j) => {
       const key = s.id + '-' + j;
       h += '<section class="ped ' + p.pay + '"><h3>Pedido ' + esc(p.num) + '<small>' + esc(p.data) + ' · ' + esc(p.vendedor) + '</small></h3><ul>' + p.itens.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>';
