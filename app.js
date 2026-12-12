@@ -498,11 +498,33 @@ function assinaturaNaObservacao(texto) {
     try {
       if (!DEMO) await api('/rest/v1/rpc/send_delivery_report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_kind: d.get('kind'), p_description: d.get('description').trim(), p_impact: d.get('impact') }) });
       f.reset(); aviso.textContent = DEMO ? 'Demonstração: nada foi enviado.' : 'Relato enviado.';
+      carregarMeus();
     } catch (err) {
       console.warn('relato', err);
       aviso.textContent = 'Não foi enviado. Confira a internet e toque em Enviar de novo.';
     } finally { b.disabled = false; }
   });
+
+  /* ---------- retorno dos relatos deste motorista (só leitura; sem sinal, a linha fica como está) ---------- */
+  function pintarMeus(r){
+    const linha=document.getElementById('meusRelatos'),lista=document.getElementById('listaRelatos');
+    linha.hidden=!(r&&r.items&&r.items.length);
+    if(linha.hidden)return;
+    linha.textContent='Seus relatos: '+r.open+' em andamento · '+r.done+' resolvidos';
+    lista.replaceChildren(...r.items.map(x=>{
+      const li=document.createElement('li'),data=document.createElement('small'),texto=document.createElement('p'),selo=document.createElement('b');
+      data.textContent=new Date(x.created_at).toLocaleDateString('pt-BR');
+      texto.textContent=x.d;
+      selo.textContent=x.report_status==='resolved'||x.report_status==='closed'?'Resolvido':x.assignee?'Atribuído para '+x.assignee:x.report_status==='reviewing'?'Em análise':'Novo';
+      li.append(data,texto,selo);return li;
+    }));
+  }
+  async function carregarMeus() {
+    if (DEMO || !S.sess) return;
+    try { const r = await api('/rest/v1/rpc/meus_relatos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); pintarMeus(await r.json()); }
+    catch (err) { console.warn('meus relatos', err); }
+  }
+  $('meusRelatos').addEventListener('click', () => $('dlgRelatos').showModal());
 
   /* ---------- login (uma vez por celular) ---------- */
   function moldura(titulo, sub, corpo) {
@@ -618,6 +640,7 @@ function assinaturaNaObservacao(texto) {
     S.pautaAtualizadaEm = info.atualizadaEm || null; S.pautaConferidaEm = info.conferidaEm || null;
     S.resumoPauta = info.resumo || '';
     render();
+    carregarMeus();
     await atualizarLista();
     await contarFila(); sincronizar();
     limparAntigos().catch(() => {});
