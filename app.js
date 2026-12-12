@@ -496,7 +496,7 @@ function assinaturaNaObservacao(texto) {
     const d = new FormData(f);
     b.disabled = true; aviso.textContent = 'Enviando…';
     try {
-      if (!DEMO) await api('/rest/v1/rpc/send_delivery_report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_kind: d.get('kind'), p_description: d.get('description').trim(), p_impact: d.get('impact') }) });
+      if (!DEMO) await api('/rest/v1/rpc/send_delivery_report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_kind: d.get('kind'), p_description: d.get('description').trim(), p_impact: d.get('impact'), p_tela: tela, p_botao: toque }) });
       f.reset(); aviso.textContent = DEMO ? 'Demonstração: nada foi enviado.' : 'Relato enviado.';
       carregarMeus();
     } catch (err) {
@@ -504,6 +504,34 @@ function assinaturaNaObservacao(texto) {
       aviso.textContent = 'Não foi enviado. Confira a internet e toque em Enviar de novo.';
     } finally { b.disabled = false; }
   });
+
+  /* ---------- onde o motorista estava (só nomes fixos, nunca texto de cliente) ---------- */
+  const TOQUES = { done: 'Marcar entrega', undo: 'Desfazer', abreFalha: 'Não consegui entregar', fechaFalha: 'Cancelar', motivo: 'Escolher motivo', motivoData: 'Enviar com esta data', forma: 'Forma de pagamento', avisou: 'Avisar espera', nota: 'Foto da notinha', copiarCoordenadas: 'Copiar coordenadas', pendentes: 'Só pendentes', bairro: 'Filtro de bairro', amanha: 'Amanhã', atualizar: 'Atualizar', enviarJa: 'Enviar agora' };
+  let toque = null, tela = null;
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button, a.btn');
+    if (!b || b.closest('#relato, #dlgRelatos') || b.id === 'meusRelatos') return;
+    toque = TOQUES[b.dataset.a || b.id] || 'Outro botão';
+    tela = $('amanha') && $('amanha').getAttribute('aria-pressed') === 'true' ? 'Entregas de amanhã' : 'Entregas de hoje';
+  }, true);
+  // "Falar": reconhecimento de voz do próprio navegador; some se não existir ou for bloqueado
+  function ligarFalar(campo) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR || !campo) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'falar'; b.textContent = '🎤 Falar';
+    let ouvindo = null;
+    b.addEventListener('click', () => {
+      if (ouvindo) { ouvindo.stop(); return; }
+      const r = new SR(); r.lang = 'pt-BR'; r.interimResults = false;
+      r.onresult = (e) => { const t = Array.from(e.results).map((x) => x[0].transcript).join(' ').trim(); campo.value = (campo.value ? campo.value.trim() + ' ' : '') + t; campo.value = campo.value.slice(0, 4000); };
+      r.onerror = (e) => { if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) b.hidden = true; };
+      r.onend = () => { ouvindo = null; b.textContent = '🎤 Falar'; };
+      try { r.start(); ouvindo = r; b.textContent = '■ Parar'; } catch (err) { b.hidden = true; }
+    });
+    campo.after(b);
+  }
+  ligarFalar($('form-relato').querySelector('textarea'));
 
   /* ---------- retorno dos relatos deste motorista (só leitura; sem sinal, a linha fica como está) ---------- */
   function pintarMeus(r){
@@ -517,7 +545,7 @@ function assinaturaNaObservacao(texto) {
       data.textContent=new Date(x.created_at).toLocaleDateString('pt-BR');
       texto.textContent=x.d;
       selo.textContent=x.report_status==='resolved'||x.report_status==='closed'?'Resolvido':x.assignee?'Atribuído para '+x.assignee:x.report_status==='reviewing'?'Em análise':'Novo';
-      li.append(data,texto,selo);return li;
+      li.append(data,texto,selo);if(x.recado_dono){const n=document.createElement('span');n.className='recado';n.textContent='Recado: '+x.recado_dono;li.append(n);}return li;
     }));
   }
   // avisa uma vez por relato resolvido, neste celular
