@@ -510,6 +510,7 @@ function assinaturaNaObservacao(texto) {
     const linha=document.getElementById('meusRelatos'),lista=document.getElementById('listaRelatos');
     linha.hidden=!(r&&r.items&&r.items.length);
     if(linha.hidden)return;
+    avisarResolvidos(r.items);
     linha.textContent='Seus relatos: '+r.open+' em andamento · '+r.done+' resolvidos';
     lista.replaceChildren(...r.items.map(x=>{
       const li=document.createElement('li'),data=document.createElement('small'),texto=document.createElement('p'),selo=document.createElement('b');
@@ -518,6 +519,18 @@ function assinaturaNaObservacao(texto) {
       selo.textContent=x.report_status==='resolved'||x.report_status==='closed'?'Resolvido':x.assignee?'Atribuído para '+x.assignee:x.report_status==='reviewing'?'Em análise':'Novo';
       li.append(data,texto,selo);return li;
     }));
+  }
+  // avisa uma vez por relato resolvido, neste celular
+  function avisarResolvidos(items) {
+    const vistos = JSON.parse(localStorage.getItem('relatosAvisados') || '[]');
+    const novos = items.filter(x => ['resolved', 'closed'].includes(x.report_status) && !vistos.includes(x.created_at));
+    if (!novos.length) return;
+    localStorage.setItem('relatosAvisados', JSON.stringify(vistos.concat(novos.map(x => x.created_at)).slice(-50)));
+    const toast = document.createElement('div');
+    toast.className = 'toast-relato'; toast.setAttribute('role', 'status');
+    toast.textContent = novos.length === 1 ? '✅ Seu relato foi resolvido' : '✅ ' + novos.length + ' relatos seus foram resolvidos';
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 3000);
   }
   async function carregarMeus() {
     if (DEMO || !S.sess) return;
@@ -749,7 +762,7 @@ function assinaturaNaObservacao(texto) {
       setTimeout(() => { b.innerHTML = texto; b.disabled = false; }, 2500);
     });
   })();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarLista(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { atualizarLista(); carregarMeus(); } });
   window.addEventListener('online', atualizarLista);
   window.addEventListener('offline', pintarPauta);
   setInterval(() => { if (document.visibilityState === 'visible') atualizarLista(); }, 5 * 60000);
