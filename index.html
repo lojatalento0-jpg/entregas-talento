@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Entregas Talento</title>
-<link rel="manifest" href="manifest.webmanifest?v=26">
+<link rel="manifest" href="manifest.webmanifest?v=27">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=26">
+<link rel="stylesheet" href="app.css?v=27">
 </head>
 <body>
 <div class="marca"><img src="logo.png" alt="Talento Construção, Móveis e Decoração"><div class="cont"><b id="contador">0/0</b><span>paradas feitas</span></div></div>
@@ -21,13 +21,21 @@
   <div id="estadoPauta" class="sub" role="status"></div>
 </header>
 <main id="main" aria-live="polite"><p class="vazio">Carregando…</p></main>
+<details id="relato" class="relato"><summary>Relatar problema ou melhoria</summary>
+<form id="form-relato">
+<p>Não informe cliente, pedido ou endereço. Seu login e a data ficam registrados.</p>
+<label>Tipo<select name="kind" required><option value="">Selecione</option><option value="error">Erro no aplicativo</option><option value="workflow_issue">Problema no processo</option><option value="improvement">Sugestão de melhoria</option></select></label>
+<label>O que aconteceu ou pode melhorar?<textarea name="description" minlength="10" maxlength="1000" rows="4" required></textarea></label>
+<label>Impacto<select name="impact" required><option value="">Selecione</option><option value="blocked">Impediu a tarefa</option><option value="delayed">Atrasou a tarefa</option><option value="workaround">Consegui continuar de outro jeito</option><option value="no_impact">Não houve impacto; é uma ideia</option></select></label>
+<button type="submit">Enviar relato</button><p role="status"></p>
+</form></details>
 <div id="login" class="login" hidden></div>
 <script>
 window.addEventListener('error',function(e){var m=document.getElementById('main');if(m)m.insertAdjacentHTML('afterbegin','<p class="aviso" style="background:#fee2e2;padding:10px;border-radius:10px">Erro no app: '+String(e.message||e).replace(/</g,'&lt;')+' (linha '+(e.lineno||'?')+'). Mande um print disso ao Joabe.</p>');});
 window.addEventListener('unhandledrejection',function(e){var m=document.getElementById('main');if(m)m.insertAdjacentHTML('afterbegin','<p class="aviso" style="background:#fee2e2;padding:10px;border-radius:10px">Erro no app: '+String((e.reason&&e.reason.message)||e.reason).replace(/</g,'&lt;')+'. Mande um print disso ao Joabe.</p>');});
 </script>
-<script src="config.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="config.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
 

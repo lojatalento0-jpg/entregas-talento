@@ -489,6 +489,21 @@ function assinaturaNaObservacao(texto) {
     render();
   });
 
+  /* ---------- relato para o Painel Talento (precisa de internet; o texto fica na tela se falhar) ---------- */
+  $('form-relato').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target, b = f.querySelector('button'), aviso = f.querySelector('[role="status"]');
+    const d = new FormData(f);
+    b.disabled = true; aviso.textContent = 'Enviando…';
+    try {
+      if (!DEMO) await api('/rest/v1/rpc/send_delivery_report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_kind: d.get('kind'), p_description: d.get('description').trim(), p_impact: d.get('impact') }) });
+      f.reset(); aviso.textContent = DEMO ? 'Demonstração: nada foi enviado.' : 'Relato enviado.';
+    } catch (err) {
+      console.warn('relato', err);
+      aviso.textContent = 'Não foi enviado. Confira a internet e toque em Enviar de novo.';
+    } finally { b.disabled = false; }
+  });
+
   /* ---------- login (uma vez por celular) ---------- */
   function moldura(titulo, sub, corpo) {
     return '<div class="ltopo"><img src="logo.png" alt="Talento Construção, Móveis e Decoração"></div>' +
