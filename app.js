@@ -312,6 +312,11 @@ function assinaturaNaObservacao(texto) {
       (bairroNoEndereco ? '' : destaque) + '<div class="end">' +
       (bairroNoEndereco ? destaque + esc(restante) : esc(endereco)) + '</div></div></div>';
     if (s.prazo) h += '<span class="tag prazo">' + esc(s.prazo) + '</span>';
+    const locationStatus = s.location_status || (s.link_maps ? 'confirmed_pin' : (s.busca || s.local_entrega?.endereco ? 'address_only' : 'not_received'));
+    h += '<span class="tag ' + (locationStatus === 'confirmed_pin' && s.link_maps ? 'foto' : 'outro') + '">' +
+      (locationStatus === 'confirmed_pin' && s.link_maps ? '📍 Pino confirmado pelo cliente' :
+        locationStatus === 'address_only' ? '⚠ Endereço aproximado · sem pino confirmado' :
+        '⚠ Localização não recebida · conferir endereço') + '</span>';
     if (s.veio_de) { const ont = new Date(hoje() + 'T12:00:00'); ont.setDate(ont.getDate() - 1); const dd = s.veio_de.slice(8) + '/' + s.veio_de.slice(5, 7); h += '<span class="tag ontem">' + (s.veio_de === ont.toISOString().slice(0, 10) ? 'DE ONTEM' : 'ATRASADA') + ' · ' + dd + ' · não foi entregue</span>'; }
     h += '<div class="resumo-pedidos">' + s.pedidos.map(p => '<span class="resumo-pedido ' + (['pago', 'receber', 'crediario'].includes(p.pay) ? p.pay : 'conferir') + '">Pedido <b>' + esc(p.num) + '</b> · ' + esc(requerAssinatura(s, p) ? 'Crediário · Assinar na entrega' : PAY[p.pay] || PAY.conferir) + '</span>').join('') + '</div>';
     if (s.outroLocal) h += '<span class="tag outro">Entregar em outro endereço: ver detalhes.</span>';
