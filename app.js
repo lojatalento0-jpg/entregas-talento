@@ -43,6 +43,11 @@
   async function salvarEstado() { await kvSet(estKey(), S.est); }
 
   /* ---------- servidor (Supabase via REST, sem bibliotecas) ---------- */
+  // Botão "Enviar este erro ao painel" (index.html). Só o texto técnico do erro vai; nada de cliente.
+  window.enviarErroAoPainel = async (texto) => {
+    let t = null, b = null; try { t = tela; b = toque; } catch (e) { /* erro antes do rastreio nascer */ }
+    await api('/rest/v1/rpc/send_delivery_report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_kind: 'error', p_description: String(texto).slice(0, 300), p_impact: 'blocked', p_tela: t, p_botao: b }) });
+  };
   async function api(path, opt) {
     opt = opt || {};
     const h = Object.assign({ apikey: CFG.anonKey, Authorization: 'Bearer ' + (S.sess ? S.sess.access_token : CFG.anonKey) }, opt.headers || {});
@@ -490,7 +495,7 @@ function assinaturaNaObservacao(texto) {
   });
 
   /* ---------- relato para o Painel Talento (precisa de internet; o texto fica na tela se falhar) ---------- */
-  $('form-relato').addEventListener('submit', async (ev) => {
+  $('form-relato')?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const f = ev.target, b = f.querySelector('button'), aviso = f.querySelector('[role="status"]');
     const d = new FormData(f);
@@ -531,7 +536,7 @@ function assinaturaNaObservacao(texto) {
     });
     campo.after(b);
   }
-  ligarFalar($('form-relato').querySelector('textarea'));
+  ligarFalar($('form-relato')?.querySelector('textarea'));
 
   /* ---------- retorno dos relatos deste motorista (só leitura; sem sinal, a linha fica como está) ---------- */
   function pintarMeus(r){
@@ -565,7 +570,7 @@ function assinaturaNaObservacao(texto) {
     try { const r = await api('/rest/v1/rpc/meus_relatos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); pintarMeus(await r.json()); }
     catch (err) { console.warn('meus relatos', err); }
   }
-  $('meusRelatos').addEventListener('click', () => $('dlgRelatos').showModal());
+  $('meusRelatos')?.addEventListener('click', () => $('dlgRelatos').showModal());
 
   /* ---------- login (uma vez por celular) ---------- */
   function moldura(titulo, sub, corpo) {
