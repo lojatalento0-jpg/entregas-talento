@@ -129,3 +129,24 @@ input.pin{font-size:28px;letter-spacing:.6em;text-align:center}
 .pulso{animation:pulso .2s ease-out}
 .meus-dlg::backdrop{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
 @media(prefers-reduced-motion:reduce){.pulso{animation:none}.bar div{transition:none}}
+
+/* v35: new login screen (art on top, choices in the thumb zone) */
+.login:has(.lnova){background:#fff}
+.lnova{flex:1;width:100%;max-width:420px;display:flex;flex-direction:column}
+.lhero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:12px 0 20px;min-height:200px}
+.larte{width:min(240px,64vw);height:auto}
+.lhero img{width:min(220px,58vw);height:auto}
+.lacoes{display:flex;flex-direction:column;gap:12px}
+.lnova-email .lacoes{margin-top:auto}
+.lnova-email h1{margin:4px 0 6px;font-size:24px;color:var(--ink)}
+.lprov{position:relative;width:100%;min-height:54px;border-radius:14px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:17px;font-weight:700;gap:10px;justify-content:center}
+.lprov svg{width:22px;height:22px;flex:none}
+.lprov-apple{background:#000;border-color:#000;color:#fff}
+.lprov-email{background:var(--acc);border-color:var(--acc);color:#fff}
+.lprov:disabled{opacity:.7}
+.lultimo{position:absolute;top:-9px;right:12px;background:#fef3c7;color:#1c1917;border:1px solid #f59e0b;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;line-height:16px}
+.lvoltar{align-self:flex-start;border:0;background:none;color:var(--acc2);font-weight:600;min-height:44px;padding:0 4px}
+.lnova-email .prim{min-height:54px;font-size:17px;margin-top:4px}
+.llegal{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:8px 0 0;font-size:13px;color:var(--mute)}
+.llegal a{color:var(--mute);min-height:44px;display:inline-flex;align-items:center;padding:0 4px}
+@media(max-height:600px){.lhero{min-height:140px}.larte{width:150px}.lhero img{width:160px}}

@@ -583,28 +583,75 @@ function assinaturaNaObservacao(texto) {
       '<div class="lcard"><h1>' + esc(titulo) + '</h1><p class="lsub">' + esc(sub) + '</p>' + corpo + '</div>' +
       '<p class="lrodape">Talento Materiais de Construção · Santa Rosa do Sul/SC</p>';
   }
-  async function telaLogin(msg) {
+  // Login screen: art on top, choices in the thumb zone. Social buttons show only for providers listed in CFG.provedores.
+  const PROVEDORES = { apple: 'Continuar com a Apple', google: 'Continuar com o Google' };
+  const ICONE = {
+    apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.4 2-3.5 2.1-3.6-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.2 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.6-1-2.6-4zM14 5.4c.7-.8 1.1-1.9 1-3-1 0-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.6 2.8-1.4z"/></svg>',
+    google: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1.1.7-2.4 1.2-4 1.2-3.1 0-5.7-2.1-6.6-4.9h-4v3.1C3.4 21.4 7.4 24 12 24z"/><path fill="#FBBC05" d="M5.4 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.6.4-2.4V6.5h-4C.5 8.2 0 10 0 12s.5 3.8 1.4 5.5l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.4 0 3.4 2.6 1.4 6.5l4 3.1c.9-2.8 3.5-4.8 6.6-4.8z"/></svg>',
+    email: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M3 5h18v14H3zM3 6l9 7 9-7"/></svg>'
+  };
+  const ARTE = '<svg class="larte" viewBox="0 0 240 150" role="img" aria-label="Caminhão de entregas da Talento">' +
+    '<circle cx="120" cy="72" r="66" fill="#fdecea"/><path d="M28 118h184" stroke="#d0cdcd" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 10"/>' +
+    '<rect x="44" y="52" width="92" height="56" rx="8" fill="#c62828"/><path d="M136 66h30l18 20v22h-48z" fill="#8e1f1f"/><path d="M144 72h19l12 14h-31z" fill="#fdecea"/>' +
+    '<rect x="58" y="64" width="26" height="20" rx="3" fill="#fff" opacity=".9"/><rect x="92" y="64" width="30" height="20" rx="3" fill="#fff" opacity=".9"/>' +
+    '<circle cx="70" cy="110" r="11" fill="#2b292a"/><circle cx="70" cy="110" r="4" fill="#fff"/><circle cx="164" cy="110" r="11" fill="#2b292a"/><circle cx="164" cy="110" r="4" fill="#fff"/></svg>';
+  async function telaLogin(msg, modo) {
     const L = $('login'); L.hidden = false;
     const salvo = (await kvGet('emailLembrado')) || '';
-    L.innerHTML = moldura('Entrar', 'Área do motorista. Você entra uma vez neste celular e o app fica conectado.', '' + (msg ? '<p class="aviso" role="alert">' + esc(msg) + '</p>' : '') +
+    const ultimo = await kvGet('ultimoLogin');
+    const etiqueta = (m) => ultimo === m ? '<span class="lultimo">Último usado</span>' : '';
+    const alerta = msg ? '<p class="aviso" role="alert">' + esc(msg) + '</p>' : '';
+    const rodape = '<p class="llegal"><a href="privacidade.html">Política de privacidade</a><span aria-hidden="true">·</span><a href="termos.html">Termos de uso</a></p>';
+    if (modo !== 'email') {
+      const soc = (CFG.provedores || []).filter((p) => PROVEDORES[p]);
+      L.innerHTML = '<div class="lnova"><div class="lhero">' + ARTE + '<img src="logo.png" alt="Talento Construção, Móveis e Decoração"></div>' +
+        '<div class="lacoes">' + alerta +
+        soc.map((p) => '<button type="button" class="lprov lprov-' + p + '" data-prov="' + p + '">' + ICONE[p] + '<span>' + PROVEDORES[p] + '</span>' + etiqueta(p) + '</button>').join('') +
+        '<button type="button" class="lprov lprov-email" data-prov="email">' + ICONE.email + '<span>Continuar com e-mail</span>' + etiqueta('email') + '</button>' +
+        rodape + '</div></div>';
+      L.querySelectorAll('[data-prov]').forEach((b) => b.onclick = () => {
+        const p = b.dataset.prov;
+        if (p === 'email') return telaLogin('', 'email');
+        if (!navigator.onLine) return telaLogin('Sem internet. Para entrar a primeira vez precisa de sinal ou Wi-Fi.');
+        b.disabled = true; b.querySelector('span').textContent = 'Abrindo…';
+        kvSet('loginTentado', p).then(() => { location.href = CFG.supabaseUrl + '/auth/v1/authorize?provider=' + p + '&redirect_to=' + encodeURIComponent(location.origin + location.pathname); });
+      });
+      return;
+    }
+    L.innerHTML = '<div class="lnova lnova-email"><div class="lacoes">' +
+      '<button type="button" id="lVoltar" class="lvoltar">← Outras opções</button><h1>Entrar com e-mail</h1>' + alerta +
       '<form id="lForm" method="post" action="#" autocomplete="on">' +
       '<label for="lEmail">E-mail</label><input id="lEmail" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required value="' + esc(salvo) + '">' +
       '<label for="lSenha">Senha</label><div class="senha"><input id="lSenha" name="password" type="password" autocomplete="current-password" required><button type="button" id="lVer" aria-label="Mostrar senha">Mostrar</button></div>' +
       '<label class="lembrar"><input id="lLembrar" type="checkbox" ' + (salvo || !msg ? 'checked' : '') + '> Lembrar meu e-mail neste celular</label>' +
       '<button type="submit" class="prim" id="lOk">Entrar</button>' +
-      '<p class="dica">Quando o celular perguntar <b>"Salvar senha?"</b>, toque em <b>Salvar</b>. Assim, se precisar entrar de novo, o iPhone ou o Android preenchem a senha sozinhos.</p></form>');
+      '<p class="dica">Quando o celular perguntar <b>"Salvar senha?"</b>, toque em <b>Salvar</b>. Assim, se precisar entrar de novo, o iPhone ou o Android preenchem a senha sozinhos.</p></form>' + rodape + '</div></div>';
+    $('lVoltar').onclick = () => telaLogin();
     $('lVer').onclick = () => { const i = $('lSenha'); const ver = i.type === 'password'; i.type = ver ? 'text' : 'password'; $('lVer').textContent = ver ? 'Esconder' : 'Mostrar'; $('lVer').setAttribute('aria-label', ver ? 'Esconder senha' : 'Mostrar senha'); };
-    if (salvo) $('lSenha').focus();
+    (salvo ? $('lSenha') : $('lEmail')).focus();
     $('lForm').onsubmit = async (ev) => {
       ev.preventDefault();
       const email = $('lEmail').value.trim(); $('lOk').disabled = true; $('lOk').textContent = 'Entrando…';
       try {
         await entrar(email, $('lSenha').value);
         await kvSet('emailLembrado', $('lLembrar').checked ? email : '');
+        await kvSet('ultimoLogin', 'email');
         $('lSenha').type = 'password';
         setTimeout(() => { L.hidden = true; L.innerHTML = ''; iniciar(); }, 400);
-      } catch (e) { telaLogin(navigator.onLine ? 'Não entrou. Confira o e-mail e a senha.' : 'Sem internet. Para entrar a primeira vez precisa de sinal ou Wi-Fi.'); }
+      } catch (e) { telaLogin(navigator.onLine ? 'Não entrou. Confira o e-mail e a senha.' : 'Sem internet. Para entrar a primeira vez precisa de sinal ou Wi-Fi.', 'email'); }
     };
+  }
+  // Return from Apple/Google: Supabase puts the session in the URL hash. Returns true when it showed an error screen.
+  async function voltaDoProvedor() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (!h.get('access_token') && !h.get('error')) return;
+    history.replaceState(null, '', location.pathname + location.search); // tokens must not stay in the address bar
+    const p = await kvGet('loginTentado'); await kvSet('loginTentado', null);
+    if (h.get('error')) { telaLogin('Não entrou pelo ' + (p === 'apple' ? 'Apple' : 'Google') + '. Tente de novo ou use o e-mail.'); return true; }
+    const r = await fetch(CFG.supabaseUrl + '/auth/v1/user', { headers: { apikey: CFG.anonKey, Authorization: 'Bearer ' + h.get('access_token') } });
+    if (!r.ok) { telaLogin('Não entrou. Tente de novo ou use o e-mail.'); return true; }
+    S.sess = { access_token: h.get('access_token'), refresh_token: h.get('refresh_token'), expires_in: +h.get('expires_in'), token_type: 'bearer', user: await r.json() };
+    await kvSet('sessao', S.sess); if (PROVEDORES[p]) await kvSet('ultimoLogin', p);
   }
 
   /* ---------- PIN: bloqueio a cada 1 hora, funciona sem internet ---------- */
@@ -680,6 +727,7 @@ function assinaturaNaObservacao(texto) {
     S.est = (await kvGet(estKey())) || S.est;
     for (const k of Object.keys(S.est.nota || {})) { const b = await fotoGet(S.est.nota[k]); if (b) S.fotoUrl[k] = URL.createObjectURL(b); }
     if (!DEMO) {
+      if (!S.sess && await voltaDoProvedor()) return; // error screen already shown
       S.sess = S.sess || (await kvGet('sessao'));
       if (!S.sess) return telaLogin();
       S.motorista = (S.sess.user && S.sess.user.user_metadata && S.sess.user.user_metadata.nome) || '';
