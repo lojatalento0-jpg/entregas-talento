@@ -483,6 +483,11 @@ function assinaturaNaObservacao(texto) {
       S.est.avisou[id] = !S.est.avisou[id]; await salvarEstado(); await registrar('cliente_avisou', { espera: id, valor: S.est.avisou[id] });
     }
     render();
+    // pulse the re-rendered button so a saved action is felt, not only read
+    if (['done', 'motivo', 'motivoData', 'undo', 'forma', 'avisou'].includes(a)) {
+      const sel = '[data-a="' + a + '"]' + ['id', 'k', 'v'].map((x) => b.dataset[x] ? '[data-' + x + '="' + CSS.escape(b.dataset[x]) + '"]' : '').join('');
+      $('main').querySelector(sel)?.classList.add('pulso');
+    }
   });
   $('main').addEventListener('change', async (ev) => {
     const el = ev.target; if (el.dataset.a !== 'nota' || !el.files || !el.files[0]) return;
