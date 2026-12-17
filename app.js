@@ -271,21 +271,6 @@ function assinaturaNaObservacao(texto) {
     return p.pay === 'crediario' && (p.assinatura_entrega === true || assinaturaNaObservacao(p.obs) || assinaturaNaObservacao(s.obs));
   }
 
-  function enderecoParaMapa(texto, complemento) {
-    let endereco = String(texto ?? '').trim();
-    // Referências da casa ficam no cartão, nunca no destino textual do Maps.
-    endereco = endereco.replace(/(?:^|[\s,;·]+)(?:COMPLEMENTO|COMPL\.?)\s*:\s*[\s\S]*?(?=\s+(?:BAIRRO|CIDADE|CEP|UF|ESTADO)\s*:|$)/gi, ' ');
-    const referencia = String(complemento ?? '').trim();
-    if (referencia) {
-      const literal = referencia.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      endereco = endereco.replace(new RegExp('(^|[,;·]\\s*)' + literal + '(?=\\s*[,;·]|$)', 'gi'), '$1');
-    }
-    return endereco.replace(/\b(?:ENDERE[ÇC]O|BAIRRO|CIDADE|CEP|UF|ESTADO|N[ÚU]MERO)\s*:\s*/gi, ', ')
-      .replace(/\s*([,;·])\s*(?:[,;·]\s*)+/g, '$1 ')
-      .replace(/\s*,\s*/g, ', ')
-      .replace(/^[\s,;·]+|[\s,;·]+$/g, '').replace(/\s+/g, ' ').trim();
-  }
-
   function coordenadas(s) {
     const ler = (valor, limite) => {
       if (typeof valor !== 'number' && (typeof valor !== 'string' || !/^[+-]?\d+(?:\.\d+)?$/.test(valor.trim()))) return null;
@@ -317,9 +302,11 @@ function assinaturaNaObservacao(texto) {
       (bairroNoEndereco ? '' : destaque) + '<div class="end">' +
       (bairroNoEndereco ? destaque + esc(restante) : esc(endereco)) + '</div></div></div>';
     if (s.prazo) h += '<span class="tag prazo">' + esc(s.prazo) + '</span>';
+    const link = /^https:\/\/(?:(?:www\.)?google\.[a-z.]+\/maps(?=[/?#]|$)|maps\.google\.[a-z.]+(?=[/?#]|$)|maps\.app\.goo\.gl(?=[/?#]|$)|goo\.gl\/maps(?=[/?#]|$))/i.test(s.link_maps || '') ? s.link_maps : '';
     const locationStatus = s.location_status || (s.link_maps ? 'confirmed_pin' : (s.busca || s.local_entrega?.endereco ? 'address_only' : 'not_received'));
-    h += '<span class="tag ' + (locationStatus === 'confirmed_pin' && s.link_maps ? 'foto' : 'outro') + '">' +
-      (locationStatus === 'confirmed_pin' && s.link_maps ? '📍 Pino confirmado pelo cliente' :
+    const pino = locationStatus === 'confirmed_pin' && (link || hasLoc); // same rule as the map button
+    h += '<span class="tag ' + (pino ? 'foto' : 'outro') + '">' +
+      (pino ? '📍 Pino confirmado pelo cliente' :
         locationStatus === 'address_only' ? '⚠ Endereço aproximado · sem pino confirmado' :
         '⚠ Localização não recebida · conferir endereço') + '</span>';
     if (s.veio_de) { const ont = new Date(hoje() + 'T12:00:00'); ont.setDate(ont.getDate() - 1); const dd = s.veio_de.slice(8) + '/' + s.veio_de.slice(5, 7); h += '<span class="tag ontem">' + (s.veio_de === ont.toISOString().slice(0, 10) ? 'DE ONTEM' : 'ATRASADA') + ' · ' + dd + ' · não foi entregue</span>'; }
@@ -361,23 +348,12 @@ function assinaturaNaObservacao(texto) {
         '">Copiar coordenadas</button><span role="status"></span></div>';
     } else h += pedirLocal(s);
     h += '</div></details>';
-    // Ordem do destino: coordenadas → link do Google Maps salvo na ficha → texto do endereço.
-    // Sem nenhum dos três, o botão não abre um Maps vazio: avisa que falta endereço.
-    const link = /^https:\/\/(?:(?:www\.)?google\.[a-z.]+\/maps(?=[/?#]|$)|maps\.google\.[a-z.]+(?=[/?#]|$)|maps\.app\.goo\.gl(?=[/?#]|$)|goo\.gl\/maps(?=[/?#]|$))/i.test(s.link_maps || '') ? s.link_maps : '';
-    const normalizar = (t) => String(t ?? '').trim().toLocaleLowerCase('pt-BR')
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
-    const regioes = new Set(regiao.map(normalizar));
-    const soRegiao = (t) => t.split(/[,·]/).map(normalizar).filter(Boolean).every(p => regioes.has(p));
-    const partesLegadas = enderecoOriginal.split(' · ');
-    const posApelido = partesLegadas.findIndex(p => apelido && normalizar(p) === normalizar(apelido));
-    if (posApelido >= 0 && partesLegadas.length > 1) partesLegadas.splice(posApelido, 1);
-    const opcoes = s.local_entrega ? [s.local_entrega.endereco] : [s.busca, partesLegadas.join(' · ')];
-    const texto = opcoes.map(t => enderecoParaMapa(t, s.complemento)).find(t => t && !soRegiao(t)) || '';
+    // Destino do botão: coordenadas → link do Google Maps salvo na ficha. Sem nenhum dos dois não há botão: o endereço em texto fica no cartão (a busca pelo endereço da notinha achava o lugar errado).
     const maps = hasLoc ? 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + ponto
       : link ? link
-      : texto ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(texto) : '';
-    const rotulo = hasLoc ? 'Navegar' : link ? 'Abrir local no mapa' : 'Buscar endereço';
-    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem endereço completo nesta entrega: consulte a notinha ou peça a localização.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
+      : '';
+    const rotulo = hasLoc ? 'Navegar' : 'Abrir local no mapa';
+    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem localização do cliente: o endereço está acima.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
     if (deOutro) h += '<p class="aviso" role="status">' + (done ? 'Já entregue' : 'Já marcada como não entregue') + ' por outro motorista.</p>';
     if (S.conflito[s.id]) h += '<p class="aviso" role="alert">Há uma marcação deste celular aguardando revisão: outro motorista já marcou esta entrega. Ela não será enviada automaticamente.</p>';
     if (S.ui.block[s.id]) h += '<span class="aviso" role="status">Há pedido de assinatura na observação. Fotografe a via assinada antes de concluir.</span>';
