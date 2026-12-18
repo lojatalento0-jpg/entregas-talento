@@ -31,15 +31,32 @@ test('cached page opens when the network stalls', async () => {
     options.signal.addEventListener('abort', () => reject(new Error('timeout')));
   }), { 'index.html': cached });
   let result;
-  worker.listeners.fetch({ request: { url: 'https://example.test/', method: 'GET', mode: 'navigate' }, respondWith: (promise) => { result = promise; } });
-  worker.abortTimeout();
-  assert.equal(await result, cached);
+  worker.listeners.fetch({ request: { url: 'https://example.test/', method: 'GET', mode: 'navigate' }, respondWith: (promise) => { result = promise; }, waitUntil: () => {} });
+  assert.equal(await result, cached); // no timeout needed: the cached copy answers first
 });
 
 test('missing asset fails instead of returning HTML', async () => {
   const worker = loadWorker(async () => { throw new Error('offline'); }, { 'index.html': { cached: true } });
   let result;
-  worker.listeners.fetch({ request: { url: 'https://example.test/app.js', method: 'GET', mode: 'no-cors' }, respondWith: (promise) => { result = promise; } });
+  worker.listeners.fetch({ request: { url: 'https://example.test/app.js', method: 'GET', mode: 'no-cors' }, respondWith: (promise) => { result = promise; }, waitUntil: () => {} });
   assert.equal((await result).failed, true);
 });
 
+
+test('cached file answers without waiting for the network', async () => {
+  const cached = { cached: true };
+  let networkCalled = false;
+  const worker = loadWorker(() => { networkCalled = true; return new Promise(() => {}); }, { 'https://example.test/app.js?v=37': cached });
+  let result, background;
+  worker.listeners.fetch({ request: { url: 'https://example.test/app.js?v=37', method: 'GET', mode: 'no-cors' }, respondWith: (p) => { result = p; }, waitUntil: (p) => { background = p; } });
+  assert.equal(await result, cached); // resolves although the network never answers
+  assert.equal(networkCalled, true);  // copy is refreshed in the background
+  assert.ok(background);
+});
+
+test('file list follows the version in index.html', () => {
+  const sw = fs.readFileSync(require.resolve('../sw.js'), 'utf8');
+  const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+  const v = sw.match(/const V = '(\d+)'/)[1];
+  for (const f of ['app.css', 'app.js', 'config.js', 'manifest.webmanifest']) assert.ok(html.includes(f + '?v=' + v), f + ' ?v=' + v + ' missing in index.html');
+});
