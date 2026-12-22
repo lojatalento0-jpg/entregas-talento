@@ -150,7 +150,11 @@ input.pin{font-size:28px;letter-spacing:.6em;text-align:center}
 .llegal{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:8px 0 0;font-size:13px;color:var(--mute)}
 .llegal a{color:var(--mute);min-height:44px;display:inline-flex;align-items:center;padding:0 4px}
 @media(max-height:600px){.lhero{min-height:140px}.larte{width:150px}.lhero img{width:160px}}
-.salvar-local{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+/* v40: passo principal na largura toda; secundários menores embaixo; respiro antes do "Não consegui entregar" */
+.salvar-local{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 14px}
 .salvar-local>b,.salvar-local>span{flex-basis:100%;font-size:14px}
-.salvar-local button{min-height:44px}
+.salvar-local button{flex:1 1 0;min-width:0;min-height:44px;font-size:15px;font-weight:600}
+.salvar-local button.prim,.salvar-local [data-a="locAbrir"]{flex:1 0 100%;min-height:52px;font-size:17px;font-weight:700}
+.salvar-local [data-a="locAbrir"]{border:2px solid var(--acc2);background:#fdf2f2;color:var(--acc2)}
 .salvar-local .ok{color:#166534;font-weight:600}
+.salvar-local .ok~[data-a="locAbrir"]{flex:1 1 0;min-height:44px;font-size:15px;font-weight:600;border:1px solid var(--line);background:#fff;color:var(--ink)}
