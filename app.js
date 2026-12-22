@@ -307,6 +307,7 @@ function assinaturaNaObservacao(texto) {
     const pino = locationStatus === 'confirmed_pin' && (link || hasLoc); // same rule as the map button
     h += '<span class="tag ' + (pino ? 'foto' : 'outro') + '">' +
       (pino ? '📍 Pino confirmado pelo cliente' :
+        locationStatus === 'not_needed' && !link && !hasLoc ? 'Sem link: cliente retira ou motorista já conhece o local.' :
         locationStatus === 'address_only' ? '⚠ Endereço aproximado · sem pino confirmado' :
         '⚠ Localização não recebida · conferir endereço') + '</span>';
     if (s.veio_de) { const ont = new Date(hoje() + 'T12:00:00'); ont.setDate(ont.getDate() - 1); const dd = s.veio_de.slice(8) + '/' + s.veio_de.slice(5, 7); h += '<span class="tag ontem">' + (s.veio_de === ont.toISOString().slice(0, 10) ? 'DE ONTEM' : 'ATRASADA') + ' · ' + dd + ' · não foi entregue</span>'; }
