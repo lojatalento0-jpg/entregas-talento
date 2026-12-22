@@ -354,7 +354,7 @@ function assinaturaNaObservacao(texto) {
       : link ? link
       : '';
     const rotulo = hasLoc ? 'Navegar' : 'Abrir local no mapa';
-    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem localização do cliente: o endereço está acima.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
+    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">Sem localização do cliente: o endereço está acima.</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>'; h += localBox(s, hasLoc, link, deOutro);
     if (deOutro) h += '<p class="aviso" role="status">' + (done ? 'Já entregue' : 'Já marcada como não entregue') + ' por outro motorista.</p>';
     if (S.conflito[s.id]) h += '<p class="aviso" role="alert">Há uma marcação deste celular aguardando revisão: outro motorista já marcou esta entrega. Ela não será enviada automaticamente.</p>';
     if (S.ui.block[s.id]) h += '<span class="aviso" role="status">Há pedido de assinatura na observação. Fotografe a via assinada antes de concluir.</span>';
@@ -366,6 +366,60 @@ function assinaturaNaObservacao(texto) {
   }
 
   function primeiro(n) { const w = String(n).split(' ')[0]; return w.charAt(0) + w.slice(1).toLowerCase(); }
+  // v39: motorista salva o ponto onde está; vira SUGESTÃO para a Agenda (a loja confirma). Só sem link e sem coordenadas; não mexe no "Entregar".
+  const PRECISAO_BOA = 50;
+  const ERRO_GPS = { 1: 'Permissão de localização negada. Libere a localização para este app nas configurações do celular e tente de novo.', 2: 'Não consegui a localização: o GPS parece desligado ou sem sinal. Ligue a localização e tente de novo.', 3: 'A localização demorou demais. Vá para um lugar aberto e tente de novo.' };
+  const horaCurta = (v) => new Date(v).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  function localBox(s, hasLoc, link, deOutro) {
+    if (hasLoc || link || deOutro) return '';
+    const u = (S.ui.loc || {})[s.id], salvo = (S.est.local || {})[s.id], id = esc(s.id);
+    const bt = (a, t, cls) => '<button type="button" class="' + (cls || '') + '" data-a="' + a + '" data-id="' + id + '">' + t + '</button>';
+    let h = '';
+    if (!u) h = salvo ? '<span class="ok" role="status">✓ Local salvo às ' + horaCurta(salvo.em) + ' (precisão ±' + salvo.prec + ' m). A loja confere antes de usar.</span>' + bt('locAbrir', 'Salvar de novo')
+      : bt('locAbrir', '📍 Salvar este local');
+    else if (u.fase === 'pergunta') h = '<b>Você está no local da entrega agora?</b><span>O celular pega a localização só agora, uma vez.</span>' + bt('locPegar', 'Sim, estou no local', 'prim') + bt('locFechar', 'Não, cancelar');
+    else if (u.fase === 'buscando') h = '<span role="status">Pegando a localização… pode levar alguns segundos.</span>' + bt('locFechar', 'Cancelar');
+    else if (u.fase === 'ponto') h = u.prec > PRECISAO_BOA
+      ? '<span class="aviso" role="alert">Precisão ruim: ±' + u.prec + ' m. Vá para um lugar aberto, perto de onde descarrega, e tente de novo.</span>' + bt('locPegar', 'Tentar de novo', 'prim') + bt('locSalvar', 'Salvar mesmo assim') + bt('locFechar', 'Cancelar')
+      : '<span role="status">Localização pegada: precisão de ±' + u.prec + ' m.</span>' + bt('locSalvar', 'Salvar este local', 'prim') + bt('locPegar', 'Pegar de novo') + bt('locFechar', 'Cancelar');
+    else if (u.fase === 'enviando') h = '<span role="status">Salvando… aguarde a confirmação da loja.</span>';
+    else h = '<span class="aviso" role="alert">' + esc(u.msg) + '</span>' + bt(u.retry ? 'locSalvar' : 'locPegar', u.retry ? 'Tentar salvar de novo' : 'Tentar de novo', 'prim') + bt('locFechar', 'Cancelar');
+    return '<div class="salvar-local">' + h + '</div>';
+  }
+  async function acaoLocal(a, id) {
+    const L = (S.ui.loc ||= {}), s = achar(id); if (!s) return;
+    const set = (v) => { L[id] = v; render(); };
+    if (a === 'locFechar') { delete L[id]; return render(); }
+    if (a === 'locAbrir') return set({ fase: 'pergunta' });
+    if (a === 'locPegar') {
+      if (!navigator.geolocation) return set({ fase: 'erro', msg: 'Este celular não informa a localização.' });
+      const tk = uid(); set({ fase: 'buscando', tk: tk });
+      const r = await new Promise((ok) => navigator.geolocation.getCurrentPosition((p) => ok({ p: p }), (e) => ok({ e: e }), { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }));
+      if (!L[id] || L[id].tk !== tk) return; // cancelado enquanto buscava
+      if (r.e) return set({ fase: 'erro', msg: ERRO_GPS[r.e.code] || ERRO_GPS[2] });
+      const c = r.p.coords;
+      return set({ fase: 'ponto', cod: s.cod, data: S.data, lat: c.latitude, lon: c.longitude, prec: Math.round(c.accuracy), em: new Date(r.p.timestamp || Date.now()).toISOString(), cid: uid() });
+    }
+    if (a === 'locSalvar') {
+      const u = L[id]; if (!u || u.lat == null) return;
+      const falhou = (msg) => set(Object.assign({}, u, { fase: 'erro', retry: true, msg: msg }));
+      if (u.cod !== s.cod || u.data !== S.data) { delete L[id]; render(); return alert('A lista mudou depois que você pegou a localização. Pegue de novo no local.'); }
+      if (!navigator.onLine) return falhou('Sem internet: o local NÃO foi salvo. Tente de novo quando tiver sinal.');
+      set(Object.assign({}, u, { fase: 'enviando' }));
+      if (!DEMO) {
+        const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+        try {
+          await api('/rest/v1/entregas_locais_salvos', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+            body: JSON.stringify({ client_id: u.cid, data: u.data, parada: s.id, codigo_cliente: s.cod == null || s.cod === '' ? null : String(s.cod), pedidos: (s.pedidos || []).map((p) => String(p.num)), lat: u.lat, lon: u.lon, precisao_m: u.prec, capturado_em: u.em }) });
+        } catch (e) {
+          // 409 = mesmo client_id já gravado (tentativa anterior chegou, resposta se perdeu): está salvo
+          if (!/^409/.test(e.message)) return falhou(e.name === 'AbortError' ? 'A loja demorou e não confirmou: o local NÃO foi salvo. Tente de novo.' : 'A loja não confirmou: o local NÃO foi salvo. Tente de novo.');
+        } finally { clearTimeout(t); }
+      }
+      (S.est.local ||= {})[id] = { em: new Date().toISOString(), prec: u.prec }; await salvarEstado();
+      delete L[id]; render();
+    }
+  }
   function pedirLocal(s) {
     const cel = ((s.fones || []).find((f) => f.d) || {}).d || '';
     const nums = s.pedidos.map((p) => p.num).join(' e ');
@@ -411,6 +465,7 @@ function assinaturaNaObservacao(texto) {
   $('main').addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-a]'); if (!b || b.tagName === 'INPUT') return;
     const a = b.dataset.a, id = b.dataset.id;
+    if (a.startsWith('loc')) { await acaoLocal(a, id); return; }
     if (a === 'copiarCoordenadas') {
       const aviso = b.parentElement.querySelector('[role="status"]');
       try {
