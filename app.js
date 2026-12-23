@@ -334,9 +334,7 @@ function assinaturaNaObservacao(texto) {
         locationStatus === 'address_only' ? '⚠ Endereço aproximado · sem pino confirmado' :
         '⚠ Localização não recebida · conferir endereço') + '</span>';
     if (s.veio_de) { const ont = new Date(hoje() + 'T12:00:00'); ont.setDate(ont.getDate() - 1); const dd = s.veio_de.slice(8) + '/' + s.veio_de.slice(5, 7); h += '<span class="tag ontem">' + (s.veio_de === ont.toISOString().slice(0, 10) ? 'DE ONTEM' : 'ATRASADA') + ' · ' + dd + ' · não foi entregue</span>'; }
-    h += '<div class="resumo-pedidos">' + s.pedidos.map(p => '<span class="resumo-pedido ' + (['pago', 'receber', 'crediario'].includes(p.pay) ? p.pay : 'conferir') + '">Pedido <b>' + esc(p.num) + '</b> · ' + esc(requerAssinatura(s, p) ? 'Crediário · Assinar na entrega' : PAY[p.pay] || PAY.conferir) + '</span>').join('') + '</div>';
-    const reps = [...new Set(s.pedidos.map((p) => String(p.vendedor || '').trim()).filter(Boolean))];
-    if (reps.length) h += '<div class="representante">Representante: <b>' + esc(reps.join(', ')) + '</b></div>';
+    h += '<div class="resumo-pedidos">' + s.pedidos.map(p => '<span class="resumo-pedido ' + (['pago', 'receber', 'crediario'].includes(p.pay) ? p.pay : 'conferir') + '">Pedido <b>' + esc(p.num) + '</b> · ' + esc(requerAssinatura(s, p) ? 'Crediário · Assinar na entrega' : PAY[p.pay] || PAY.conferir) + '</span>' + (String(p.vendedor || '').trim() ? '<span class="vendedor">' + esc(primeiro(String(p.vendedor).trim())) + '</span>' : '')).join('') + '</div>';
     if (s.outroLocal) h += '<span class="tag outro">Entregar em outro endereço: ver detalhes.</span>';
     const fotoLocal = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(s.foto_local || '') ? s.foto_local : '';
     if (fotoLocal) h += '<span class="tag foto">Tem foto do local: ver detalhes.</span>';

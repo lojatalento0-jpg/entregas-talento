@@ -50,7 +50,6 @@ button:focus-visible,.btn:focus-visible{outline:3px solid #f59e0b;outline-offset
 .pedir p{margin:0;white-space:pre-line;background:#fff;border-radius:8px;padding:8px}
 .formas{display:flex;gap:6px}.formas button{flex:1;min-height:42px}.formas button.sel{background:var(--ink);color:#fff}
 .sec{margin:8px 4px 0;font-size:16px}
-.representante{font-size:14px;margin:6px 0;overflow-wrap:anywhere}
 .chips .seg{background:#8e1f1f;color:#fff}.chips .seg b{color:#fff}
 .segurada.espera{border:2px solid #991b1b;background:#fdf2f2}.segurada strong{color:#991b1b;font-size:15px}
 .espera{background:#fff;border:1px dashed #b8bec8;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:6px;font-size:13px}
@@ -103,8 +102,9 @@ input.pin{font-size:28px;letter-spacing:.6em;text-align:center}
 .filtro-pendentes[aria-pressed="true"]{background:var(--escuro);color:#fff;border-color:var(--escuro)}
 
 /* Cartão compacto: detalhes e ações secundárias só abrem sob demanda. */
-.resumo-pedidos{display:flex;flex-wrap:wrap;gap:6px}
+.resumo-pedidos{display:flex;flex-wrap:wrap;gap:6px 14px}
 .resumo-pedido{font-size:13px;padding:4px 8px;border-radius:8px;background:#f3f5f8;overflow-wrap:anywhere}
+.vendedor{font-size:13px;font-weight:700;padding:4px 10px;border-radius:8px;background:#e7e5e4;color:#292524;overflow-wrap:anywhere}
 .resumo-pedido.pago{background:#f0fdf4;color:#14532d}
 .resumo-pedido.receber{background:#fffbeb;color:#713f12}
 .resumo-pedido.crediario{background:#eef2ff;color:#312e81}
