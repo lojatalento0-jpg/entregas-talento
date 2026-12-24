@@ -3,23 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#2b292a">
 <title>Entregas Talento</title>
-<link rel="manifest" href="manifest.webmanifest?v=43">
+<link rel="manifest" href="manifest.webmanifest?v=44">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=43">
+<link rel="stylesheet" href="padrao.css?v=44">
+<link rel="stylesheet" href="app.css?v=44">
 </head>
 <body>
-<div class="marca"><img src="logo.png" alt="Talento Construção, Móveis e Decoração"><div class="cont"><b id="contador">0/0</b><span>paradas feitas</span></div></div>
-<header class="top">
-  <div class="row"><div><span class="brand">Entregas</span><h1 id="titulo">Entregas de hoje</h1><span id="quem" class="sub"></span></div><button type="button" id="amanha" class="atualizar" aria-pressed="false">Amanhã</button><button type="button" id="atualizar" class="atualizar" aria-label="Atualizar a lista de entregas">↻ Atualizar</button></div>
-  <div id="chips" class="chips"></div>
+<header class="topo">
+  <img src="marca.png" alt=""><div class="nome"><h1 id="titulo">Entregas de hoje</h1><small id="quem"></small></div>
+  <div class="acoes"><button type="button" id="amanha" class="btn" aria-pressed="false">Amanhã</button><button type="button" id="atualizar" class="btn" aria-label="Atualizar a lista de entregas">↻ Atualizar</button></div>
+</header>
+<section class="painel" aria-label="Resumo do dia">
+  <div class="cont"><b id="contador">0/0</b><span>paradas feitas</span></div>
   <div class="bar"><div id="barra"></div></div>
+  <div id="chips" class="chips"></div>
   <div id="sinal" class="sinal" role="status"></div>
   <div id="resumoPauta" class="sub resumo-pauta" role="status"></div>
   <div id="estadoPauta" class="sub" role="status"></div>
-</header>
+</section>
 <main id="main" aria-live="polite"><p class="vazio">Carregando…</p></main>
 <details id="relato" class="relato"><summary>Relatar problema ou melhoria</summary>
 <form id="form-relato">
@@ -27,18 +31,18 @@
 <label>Tipo<select name="kind" required><option value="">Selecione</option><option value="error">Erro no aplicativo</option><option value="workflow_issue">Problema no processo</option><option value="improvement">Sugestão de melhoria</option></select></label>
 <label>O que aconteceu ou pode melhorar?<textarea name="description" minlength="10" maxlength="1000" rows="4" required></textarea></label>
 <label>Impacto<select name="impact" required><option value="">Selecione</option><option value="blocked">Impediu a tarefa</option><option value="delayed">Atrasou a tarefa</option><option value="workaround">Consegui continuar de outro jeito</option><option value="no_impact">Não houve impacto; é uma ideia</option></select></label>
-<button type="submit">Enviar relato</button><p role="status"></p>
+<button type="submit" class="prim">Enviar relato</button><p role="status"></p>
 </form></details>
 <button type="button" id="meusRelatos" class="meus" hidden></button>
 <dialog id="dlgRelatos" class="meus-dlg" aria-label="Seus relatos"><ul id="listaRelatos"></ul><form method="dialog"><button>Fechar</button></form></dialog>
 <div id="login" class="login" hidden></div>
 <script>
-function erroNaTela(msg){var m=document.getElementById('main');if(!m)return;window.__erro='Erro automático do app: '+msg;var d=document.createElement('div');d.className='aviso';d.style.cssText='background:#fee2e2;padding:10px;border-radius:10px';var p=document.createElement('p');p.textContent='Erro no app: '+msg;var b=document.createElement('button');b.type='button';b.textContent='Enviar este erro ao painel';b.style.cssText='min-height:48px;width:100%;font:inherit;font-weight:700';b.onclick=function(){b.disabled=true;b.textContent='Enviando…';(window.enviarErroAoPainel?window.enviarErroAoPainel(window.__erro):Promise.reject()).then(function(){b.textContent='Erro enviado ✓';},function(){b.disabled=false;b.textContent='Não enviou (sem sinal ou sem login). Tentar de novo';});};d.append(p,b);m.insertAdjacentElement('afterbegin',d);}
+function erroNaTela(msg){var m=document.getElementById('main');if(!m)return;window.__erro='Erro automático do app: '+msg;var d=document.createElement('div');d.className='aviso erro';var p=document.createElement('p');p.textContent='Erro no app: '+msg;var b=document.createElement('button');b.type='button';b.textContent='Enviar este erro ao painel';b.className='btn largo';b.onclick=function(){b.disabled=true;b.textContent='Enviando…';(window.enviarErroAoPainel?window.enviarErroAoPainel(window.__erro):Promise.reject()).then(function(){b.textContent='Erro enviado ✓';},function(){b.disabled=false;b.textContent='Não enviou (sem sinal ou sem login). Tentar de novo';});};d.append(p,b);m.insertAdjacentElement('afterbegin',d);}
 window.addEventListener('error',function(e){erroNaTela(String(e.message||e)+' (linha '+(e.lineno||'?')+')');});
 window.addEventListener('unhandledrejection',function(e){erroNaTela(String((e.reason&&e.reason.message)||e.reason));});
 </script>
-<script src="config.js?v=43"></script>
-<script src="app.js?v=43"></script>
+<script src="config.js?v=44"></script>
+<script src="app.js?v=44"></script>
 </body>
 </html>
 

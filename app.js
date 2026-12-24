@@ -327,7 +327,7 @@ function assinaturaNaObservacao(texto) {
     const link = /^https:\/\/(?:(?:www\.)?google\.[a-z.]+\/maps(?=[/?#]|$)|maps\.google\.[a-z.]+(?=[/?#]|$)|maps\.app\.goo\.gl(?=[/?#]|$)|goo\.gl\/maps(?=[/?#]|$))/i.test(s.link_maps || '') ? s.link_maps : '';
     const locationStatus = s.location_status || (s.link_maps ? 'confirmed_pin' : (s.busca || s.local_entrega?.endereco ? 'address_only' : 'not_received'));
     const pino = locationStatus === 'confirmed_pin' && (link || hasLoc); // same rule as the map button
-    h += '<span class="tag ' + (pino || locationStatus === 'address_confirmed' ? 'foto' : 'outro') + '">' +
+    h += '<span class="tag ' + (pino || locationStatus === 'address_confirmed' ? 'certo' : 'outro') + '">' +
       (pino ? '📍 Pino confirmado pelo cliente' :
         locationStatus === 'not_needed' && !link && !hasLoc ? 'Sem link: cliente retira ou motorista já conhece o local.' :
         locationStatus === 'address_confirmed' ? '✓ Endereço confirmado pelo cliente' + (link || hasLoc ? '' : ' · sem pino') :
@@ -377,15 +377,15 @@ function assinaturaNaObservacao(texto) {
       : link ? link
       : '';
     const rotulo = hasLoc ? 'Navegar' : 'Abrir local no mapa';
-    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso">' + (locationStatus === 'address_confirmed' ? 'O cliente confirmou: entregar no endereço acima.' : 'Sem localização do cliente: o endereço está acima.') + '</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>'; h += localBox(s, hasLoc, link, deOutro);
-    if (foraDaRota(s.id)) h += '<p class="aviso" role="status">A loja segurou esta entrega' + (deOutro ? '.' : ' depois do seu registro. O que você marcou continua guardado.') + '</p>';
-    if (deOutro) h += '<p class="aviso" role="status">' + (done ? 'Já entregue' : 'Já marcada como não entregue') + ' por outro motorista.</p>';
-    if (S.conflito[s.id]) h += '<p class="aviso" role="alert">Há uma marcação deste celular aguardando revisão: outro motorista já marcou esta entrega. Ela não será enviada automaticamente.</p>';
-    if (S.ui.block[s.id]) h += '<span class="aviso" role="status">Há pedido de assinatura na observação. Fotografe a via assinada antes de concluir.</span>';
+    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso simples">' + (locationStatus === 'address_confirmed' ? 'O cliente confirmou: entregar no endereço acima.' : 'Sem localização do cliente: o endereço está acima.') + '</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>'; h += localBox(s, hasLoc, link, deOutro);
+    if (foraDaRota(s.id)) h += '<p class="aviso atencao" role="status">A loja segurou esta entrega' + (deOutro ? '.' : ' depois do seu registro. O que você marcou continua guardado.') + '</p>';
+    if (deOutro) h += '<p class="aviso atencao" role="status">' + (done ? 'Já entregue' : 'Já marcada como não entregue') + ' por outro motorista.</p>';
+    if (S.conflito[s.id]) h += '<p class="aviso atencao" role="alert">Há uma marcação deste celular aguardando revisão: outro motorista já marcou esta entrega. Ela não será enviada automaticamente.</p>';
+    if (S.ui.block[s.id]) h += '<span class="aviso atencao" role="status">Há pedido de assinatura na observação. Fotografe a via assinada antes de concluir.</span>';
     if (falha) h += '<div class="falha" role="status"><b>Não entregue: ' + esc(falha) + '</b><span>A loja é avisada e o pedido volta para a pauta.</span><button type="button" data-a="undo" data-id="' + esc(s.id) + '">Desfazer</button></div>';
-    else if (!done && S.ui.dataOpen && S.ui.dataOpen[s.id]) { const m = S.ui.dataOpen[s.id], am = new Date(hoje() + 'T12:00:00'); am.setDate(am.getDate() + 1); h += '<div class="motivos"><b>' + esc(m) + '</b><label>Para quando é a entrega?<input type="date" id="nd-' + esc(s.id) + '" min="' + am.toISOString().slice(0, 10) + '"></label><span class="aviso" role="status" id="ndm-' + esc(s.id) + '"></span><button type="button" data-a="motivoData" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">Enviar com esta data</button><button type="button" data-a="motivo" data-semdata="1" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">Não sei a data</button><button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>'; }
+    else if (!done && S.ui.dataOpen && S.ui.dataOpen[s.id]) { const m = S.ui.dataOpen[s.id], am = new Date(hoje() + 'T12:00:00'); am.setDate(am.getDate() + 1); h += '<div class="motivos"><b>' + esc(m) + '</b><label>Para quando é a entrega?<input type="date" id="nd-' + esc(s.id) + '" min="' + am.toISOString().slice(0, 10) + '"></label><span class="aviso atencao" role="status" id="ndm-' + esc(s.id) + '"></span><button type="button" data-a="motivoData" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">Enviar com esta data</button><button type="button" data-a="motivo" data-semdata="1" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">Não sei a data</button><button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>'; }
     else if (!done && S.ui.failOpen[s.id]) h += '<div class="motivos"><b>O que aconteceu?</b>' + MOTIVOS.map((m) => '<button type="button" data-a="motivo" data-id="' + esc(s.id) + '" data-v="' + esc(m) + '">' + esc(m) + '</button>').join('') + '<button type="button" data-a="fechaFalha" data-id="' + esc(s.id) + '">Cancelar</button></div>';
-    else if (!done && !deOutro) h += '<button type="button" data-a="abreFalha" data-id="' + esc(s.id) + '" style="color:#991b1b;border-color:#fca5a5">Não consegui entregar</button>';
+    else if (!done && !deOutro) h += '<button type="button" data-a="abreFalha" data-id="' + esc(s.id) + '" class="falhaBtn">Não consegui entregar</button>';
     return h + '</article>';
   }
 
@@ -404,10 +404,10 @@ function assinaturaNaObservacao(texto) {
     else if (u.fase === 'pergunta') h = '<b>Você está no local da entrega agora?</b><span>O celular pega a localização só agora, uma vez.</span>' + bt('locPegar', 'Sim, estou no local', 'prim') + bt('locFechar', 'Não, cancelar');
     else if (u.fase === 'buscando') h = '<span role="status">Pegando a localização… pode levar alguns segundos.</span>' + bt('locFechar', 'Cancelar');
     else if (u.fase === 'ponto') h = u.prec > PRECISAO_BOA
-      ? '<span class="aviso" role="alert">Precisão ruim: ±' + u.prec + ' m. Vá para um lugar aberto, perto de onde descarrega, e tente de novo.</span>' + bt('locPegar', 'Tentar de novo', 'prim') + bt('locSalvar', 'Salvar mesmo assim') + bt('locFechar', 'Cancelar')
+      ? '<span class="aviso atencao" role="alert">Precisão ruim: ±' + u.prec + ' m. Vá para um lugar aberto, perto de onde descarrega, e tente de novo.</span>' + bt('locPegar', 'Tentar de novo', 'prim') + bt('locSalvar', 'Salvar mesmo assim') + bt('locFechar', 'Cancelar')
       : '<span role="status">Localização pegada: precisão de ±' + u.prec + ' m.</span>' + bt('locSalvar', 'Salvar este local', 'prim') + bt('locPegar', 'Pegar de novo') + bt('locFechar', 'Cancelar');
     else if (u.fase === 'enviando') h = '<span role="status">Salvando… aguarde a confirmação da loja.</span>';
-    else h = '<span class="aviso" role="alert">' + esc(u.msg) + '</span>' + bt(u.retry ? 'locSalvar' : 'locPegar', u.retry ? 'Tentar salvar de novo' : 'Tentar de novo', 'prim') + bt('locFechar', 'Cancelar');
+    else h = '<span class="aviso erro" role="alert">' + esc(u.msg) + '</span>' + bt(u.retry ? 'locSalvar' : 'locPegar', u.retry ? 'Tentar salvar de novo' : 'Tentar de novo', 'prim') + bt('locFechar', 'Cancelar');
     return '<div class="salvar-local">' + h + '</div>';
   }
   async function acaoLocal(a, id) {
@@ -449,7 +449,7 @@ function assinaturaNaObservacao(texto) {
     const nums = s.pedidos.map((p) => p.num).join(' e ');
     const msg = 'Olá, ' + primeiro(s.nome) + '! Tudo bem?\nAqui é o pessoal da entrega da Talento Materiais de Construção. 🚚\nEstamos organizando a entrega do seu pedido nº ' + nums + ' e precisamos da localização do lugar onde vamos descarregar.\nPode nos mandar por aqui? É só tocar no 📎 (clipe), escolher "Localização" e depois "Enviar localização atual", de preferência estando no local da obra.\nSe puder, mande também uma foto de onde quer que o material fique.\nObrigado!';
     const ret = 'Localização: ' + s.nome + (s.cod ? ' (cód. ' + s.cod + ')' : '') + ' · Pedido ' + nums;
-    return '<div class="pedir"><b>Sem localização salva. Mensagem pronta para pedir:</b><p>' + esc(msg) + '</p>' + (cel ? '<a class="btn verde" href="' + waLink(cel, msg) + '">Pedir localização no WhatsApp</a>' : '<span class="aviso">Sem celular válido no cadastro: pedir pela loja.</span>') + '<span><b>Depois que o cliente mandar:</b> encaminhe a localização ao grupo da loja e mande junto:</span><p><b>' + esc(ret) + '</b></p><a class="btn" href="' + waLink(LOJA_TEL, ret) + '">Enviar identificação para a loja</a></div>';
+    return '<div class="pedir"><b>Sem localização salva. Mensagem pronta para pedir:</b><p>' + esc(msg) + '</p>' + (cel ? '<a class="btn" href="' + waLink(cel, msg) + '">Pedir localização no WhatsApp</a>' : '<span class="aviso simples">Sem celular válido no cadastro: pedir pela loja.</span>') + '<span><b>Depois que o cliente mandar:</b> encaminhe a localização ao grupo da loja e mande junto:</span><p><b>' + esc(ret) + '</b></p><a class="btn" href="' + waLink(LOJA_TEL, ret) + '">Enviar identificação para a loja</a></div>';
   }
 
   function fechamento() {
@@ -664,7 +664,7 @@ function assinaturaNaObservacao(texto) {
     const salvo = (await kvGet('emailLembrado')) || '';
     const ultimo = await kvGet('ultimoLogin');
     const etiqueta = (m) => ultimo === m ? '<span class="lultimo">Último usado</span>' : '';
-    const alerta = msg ? '<p class="aviso" role="alert">' + esc(msg) + '</p>' : '';
+    const alerta = msg ? '<p class="aviso erro" role="alert">' + esc(msg) + '</p>' : '';
     const rodape = '<p class="llegal"><a href="privacidade.html">Política de privacidade</a><span aria-hidden="true">·</span><a href="termos.html">Termos de uso</a></p>';
     if (modo !== 'email') {
       const soc = (CFG.provedores || []).filter((p) => PROVEDORES[p]);
@@ -731,7 +731,7 @@ function assinaturaNaObservacao(texto) {
   function telaCriarPin(msg) {
     return new Promise((ok) => {
       const L = $('login'); L.hidden = false; travado = true;
-      L.innerHTML = moldura('Crie seu PIN', '4 números para abrir o app. Ele será pedido a cada 1 hora e funciona mesmo sem sinal.', '' + (msg ? '<p class="aviso" role="alert">' + esc(msg) + '</p>' : '') +
+      L.innerHTML = moldura('Crie seu PIN', '4 números para abrir o app. Ele será pedido a cada 1 hora e funciona mesmo sem sinal.', '' + (msg ? '<p class="aviso erro" role="alert">' + esc(msg) + '</p>' : '') +
         '<form id="pForm">' + campoPin('p1', 'PIN (4 números)') + campoPin('p2', 'Repita o PIN') + '<button type="submit" class="prim">Salvar PIN</button></form>');
       $('p1').focus();
       $('pForm').onsubmit = async (ev) => {
@@ -750,7 +750,7 @@ function assinaturaNaObservacao(texto) {
   function telaPin(msg) {
     return new Promise((ok) => {
       const L = $('login'); L.hidden = false; travado = true;
-      L.innerHTML = moldura('Digite seu PIN', S.motorista ? 'Olá, ' + S.motorista + '.' : 'Para continuar, digite seu PIN.', '' + (msg ? '<p class="aviso" role="alert">' + esc(msg) + '</p>' : '') +
+      L.innerHTML = moldura('Digite seu PIN', S.motorista ? 'Olá, ' + S.motorista + '.' : 'Para continuar, digite seu PIN.', '' + (msg ? '<p class="aviso erro" role="alert">' + esc(msg) + '</p>' : '') +
         '<form id="pForm">' + campoPin('p1', 'PIN') + '<button type="submit" class="prim">Abrir</button></form><button type="button" id="pEsqueci" class="link">Esqueci o PIN</button>');
       $('p1').focus();
       $('pEsqueci').onclick = () => sairDoCelular('Entre com e-mail e senha para criar um PIN novo.');

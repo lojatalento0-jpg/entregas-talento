@@ -1,0 +1,39 @@
+/* PADRÃO TALENTO v1 (22/12/2026). Same file in every app: copy it, do not edit it inside one app. Rules in PADRAO.md. */
+:root { color-scheme: light;
+  --tinta:#2b292a; --suave:#5f5c5d; --linha:#d9d5d2; --borda:#8a8583; --fundo:#f5f3f1; --cartao:#fff;
+  --marca:#c62828; --marca-escura:#8e1f1f;
+  --ok:#126b3c; --ok-fundo:#e3f5e9; --atencao:#7a5200; --atencao-fundo:#fff2c7; --erro:#a3142a; --erro-fundo:#fdeaec; --info:#1a55b8; --info-fundo:#e8effb;
+  --raio:12px; --toque:48px; --sombra:0 1px 2px rgba(43,41,42,.06),0 4px 14px rgba(43,41,42,.08); }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; min-height:100vh; min-height:100dvh; font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--tinta); background:var(--fundo); overscroll-behavior-y:contain; }
+button,input,select,textarea { font:inherit; color:inherit; }
+h1,h2,h3,p { margin:0; }
+:focus-visible { outline:3px solid var(--info); outline-offset:2px; }
+.topo :focus-visible { outline-color:#fff; }
+
+.topo { position:sticky; top:0; z-index:5; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; background:var(--tinta); color:#fff; border-bottom:4px solid var(--marca);
+  padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left)); }
+.topo img { width:44px; height:44px; clip-path:polygon(50% 4%,96% 50%,50% 96%,4% 50%); } /* diamond: hides the icon's white corners */
+.topo h1 { flex:1 1 auto; min-width:0; font-size:19px; line-height:1.2; }
+.topo small { display:block; font-size:14px; font-weight:400; color:#dcd7d5; overflow-wrap:anywhere; }
+.topo .btn { background:transparent; color:#fff; border-color:rgba(255,255,255,.6); }
+
+.conteudo { max-width:960px; margin:0 auto; padding:20px max(16px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)); }
+.cartao { background:var(--cartao); border:1px solid var(--linha); border-radius:var(--raio); padding:18px; box-shadow:var(--sombra); }
+
+.btn { display:inline-flex; align-items:center; justify-content:center; min-height:var(--toque); padding:0 18px; border:2px solid var(--borda); border-radius:var(--raio); background:var(--cartao); color:var(--tinta); font-weight:700; text-decoration:none; cursor:pointer; }
+.btn.principal { background:var(--marca); border-color:var(--marca); color:#fff; }
+.btn.largo { width:100%; }
+.btn:disabled { opacity:.6; cursor:default; }
+@media (hover:hover) { .btn:hover:not(:disabled) { filter:brightness(.95); } }
+
+.campo { display:block; margin-bottom:14px; font-weight:700; }
+.campo input,.campo select,.campo textarea { display:block; width:100%; min-height:var(--toque); margin-top:5px; padding:10px 14px; border:2px solid var(--borda); border-radius:var(--raio); background:var(--cartao); font-weight:400; }
+
+.aviso { padding:12px 14px; border-radius:var(--raio); border-left:5px solid; margin-bottom:14px; }
+.aviso.ok { background:var(--ok-fundo); border-color:var(--ok); color:var(--ok); }
+.aviso.atencao { background:var(--atencao-fundo); border-color:var(--atencao); color:var(--atencao); }
+.aviso.erro { background:var(--erro-fundo); border-color:var(--erro); color:var(--erro); }
+.aviso.info { background:var(--info-fundo); border-color:var(--info); color:var(--info); }
+@media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
