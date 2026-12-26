@@ -74,6 +74,8 @@
   }
 
   const TIPOS_STATUS = new Set(['entregue', 'entrega_desfeita', 'nao_entregue', 'falha_desfeita']);
+  // v46: "Eu sei onde é a entrega". Kept apart from the delivery marks: it only decides whether a held stop is in the route.
+  const TIPOS_LOCAL = new Set(['local_conhecido', 'local_conhecido_desfeito']);
   function aplicarEvento(marcas, e) {
     const dados = e.dados || e;
     const parada = dados.parada;
@@ -82,23 +84,25 @@
     const motivo = (dados.motivo || '') + (/^\d{4}-\d{2}-\d{2}$/.test(nova) ? ' · para ' + nova.slice(8) + '/' + nova.slice(5, 7) : '');
     marcas[parada] = { tipo: e.tipo, motivo, motorista_id: e.motorista_id || '' };
   }
-  async function buscarMarcacoes(data = S.data) {
+  async function buscarMarcacoes(data = S.data, sabe = {}) {
     const marcas = {};
     for (let inicio = 0; ; inicio += 500) {
       const url = '/rest/v1/marcacoes_equipe?data=eq.' + data + '&select=evento_id,tipo,parada,motivo,nova_data,motorista_id&order=evento_id.asc&limit=500&offset=' + inicio;
       const eventos = await (await api(url)).json();
-      eventos.forEach(e => aplicarEvento(marcas, e));
+      eventos.forEach(e => { if (TIPOS_LOCAL.has(e.tipo)) sabe[e.parada] = { tipo: e.tipo, motorista_id: e.motorista_id }; else aplicarEvento(marcas, e); });
       if (eventos.length < 500) break;
     }
     return marcas;
   }
   async function atualizarMarcacoes() {
     if (DEMO || !S.sess || !navigator.onLine) return 'offline';
-    const marcas = await buscarMarcacoes();
+    const sabe = {}, marcas = await buscarMarcacoes(S.data, sabe);
     const pendentes = (await filaAll()).filter(e => e.data === S.data).sort((a, b) => a.ts.localeCompare(b.ts));
     // v41: the server only returns marks of stops in today's route. A held stop gets none back: keep what this phone already knows.
     for (const [id, m] of Object.entries(S.est.outros || {})) if (!marcas[id] && m.motorista_id !== S.sess.user.id) marcas[id] = m;
     S.est.outros = Object.fromEntries(Object.entries(marcas).filter(([, m]) => ['entregue', 'nao_entregue'].includes(m.tipo) && m.motorista_id !== S.sess.user.id));
+    S.est.sabe = Object.assign({}, S.est.sabe, sabe);
+    pendentes.forEach(e => { if (TIPOS_LOCAL.has(e.tipo)) S.est.sabe[e.dados.parada] = { tipo: e.tipo, motorista_id: S.sess.user.id }; });
     const antes = { done: S.est.done, falha: S.est.falha };
     S.marcas = marcas;
     S.conflito = {};
@@ -166,6 +170,7 @@
           aplicarEvento(marcas, { tipo: e.tipo, dados: e.dados, motorista_id: S.sess.user.id });
           if (e.data === S.data) refreshMarks = true;
         }
+        if (TIPOS_LOCAL.has(e.tipo) && e.data === S.data) refreshMarks = true;
       }
     } catch (err) { console.warn('sync', err); }
     sincronizando = false; await contarFila();
@@ -238,13 +243,19 @@
   // another driver's mark does not count: the store never holds a marked stop, so on a held one that mark was undone
   const registros = (s) => ((S.est.outros || {})[s.id] ? [] : [S.est.done[s.id], S.est.falha[s.id]]).concat(...s.pedidos.map((p, j) => [S.est.nota[s.id + '-' + j], S.est.forma[s.id + '-' + j]])).filter(Boolean).length;
   const foraDaRota = (id) => !((S.lista && S.lista.stops) || []).some((s) => s.id === id);
+  const sabe = (id, tipo) => (S.est.sabe || {})[id]?.tipo === tipo;
+  const temParada = (w) => Boolean(w.segurada && w.parada && w.parada.id === w.id); // no `parada` = the customer named another place: nothing to release
+  const liberada = (id) => sabe(id, 'local_conhecido') && ((S.lista && S.lista.waits) || []).some((w) => w.id === id && temParada(w));
+  const intocada = (s) => !S.est.done[s.id] && !S.est.falha[s.id] && !registros(s) && !S.conflito[s.id];
+  const seguraDeNovo = (s) => s.local_conhecido === true && sabe(s.id, 'local_conhecido_desfeito') && intocada(s); // release undone; the store's list still has it
   function paradas() {
     const g = S.est.guardadas || {};
-    return (S.lista.stops || []).concat((S.lista.waits || []).map((w) => g[w.id]).filter((s) => s && foraDaRota(s.id) && (registros(s) || S.conflito[s.id])));
+    return (S.lista.stops || []).filter((s) => !seguraDeNovo(s)).concat((S.lista.waits || []).map((w) => liberada(w.id) ? w.parada : g[w.id]).filter((s) => s && foraDaRota(s.id) && (liberada(s.id) || registros(s) || S.conflito[s.id])));
   }
   async function guardarParadas(nova) {
     const seg = new Set((nova.waits || []).map((w) => w.id));
-    for (const s of (S.lista && S.lista.stops) || []) if (seg.has(s.id)) (S.est.guardadas ||= {})[s.id] = s;
+    const naTela = !S.lista ? [] : (S.lista.stops || []).concat((S.lista.waits || []).filter((w) => liberada(w.id)).map((w) => w.parada));
+    for (const s of naTela) if (seg.has(s.id)) (S.est.guardadas ||= {})[s.id] = s;
     await salvarEstado();
   }
 
@@ -255,7 +266,8 @@
     if (!L) { S.ui.bairro = null; $('main').innerHTML = '<p class="vazio">Ainda não há lista para hoje. Abra o app no Wi-Fi da loja depois que a pauta for carregada.</p>'; return; }
     const stops = paradas(), naRota = new Set(stops.map((s) => s.id));
     const espera = (L.waits || []).filter((w) => !(naRota.has(w.id) && foraDaRota(w.id)));
-    const seguradas = espera.filter((w) => w.segurada), aguardando = espera.filter((w) => !w.segurada);
+    const deNovo = (L.stops || []).filter(seguraDeNovo).map((s) => ({ id: s.id, nome: s.nome, num: s.pedidos.map((p) => p.num).join(', '), data: String(s.pedidos[0]?.data || '').replace(/^\d{4}-(\d{2})-(\d{2})$/, '$2/$1'), resumo: [s.prazo, s.bairro, s.cidade].filter(Boolean).join(' · '), segurada: true, parada: s }));
+    const seguradas = espera.filter((w) => w.segurada).concat(deNovo), aguardando = espera.filter((w) => !w.segurada);
     const feitos = stops.filter((s) => S.est.done[s.id]).length;
     $('contador').textContent = feitos + '/' + stops.length;
     $('barra').style.width = (stops.length ? Math.round(feitos / stops.length * 100) : 0) + '%';
@@ -274,7 +286,7 @@
       visiveis++;
     });
     if (S.ui.soPendentes && !visiveis) h += '<p class="vazio">Nenhuma entrega pendente neste filtro.</p>';
-    if (seguradas.length) h += '<h2 class="sec">Seguradas: não carregar</h2>' + seguradas.map((w) => '<div class="espera segurada"><strong>' + esc(w.obs || 'SEGURADA: não carregar.') + '</strong><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span></div>').join('');
+    if (seguradas.length) h += '<h2 class="sec">Seguradas: não carregar</h2>' + seguradas.map((w) => '<div class="espera segurada"><strong>' + esc(w.obs || 'SEGURADA: não carregar.') + '</strong><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span>' + botaoSei(w) + '</div>').join('');
     h += '<h2 class="sec">Aguardando o cliente avisar</h2>';
     h += aguardando.map((w) => '<div class="espera"><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span><span>Obs.: ' + esc(w.obs) + '</span><button type="button" data-a="avisou" data-id="' + esc(w.id) + '">' + (S.est.avisou[w.id] ? 'Cliente avisou: entra na próxima pauta' : 'Cliente avisou que pode levar') + '</button></div>').join('') || '<p class="vazio">Nenhum.</p>';
     h += fechamento();
@@ -303,6 +315,14 @@ function assinaturaNaObservacao(texto) {
     return lat === null || lon === null ? '' : lat + ',' + lon;
   }
 
+  function botaoSei(w) {
+    if (!temParada(w)) return '';
+    const bt = (a, t, cls) => '<button type="button" class="' + (cls || '') + '" data-a="' + a + '" data-id="' + esc(w.id) + '">' + t + '</button>';
+    if (!(S.ui.sei || {})[w.id]) return bt('sei', 'Eu sei onde é a entrega');
+    const bairro = String(w.parada.bairro ?? '').trim();
+    return '<div class="salvar-local"><b>É no lugar de sempre?</b><span>' + esc(w.nome) + (bairro ? ' · ' + esc(bairro) : '') + '</span><span>Confira se não é outra obra.</span>' + bt('seiSim', 'Sim, sei onde é', 'prim') + bt('seiNao', 'Não, cancelar') + '</div>';
+  }
+
   function cardParada(s, i, bairro) {
     const done = !!S.est.done[s.id], falha = S.est.falha[s.id] || '';
     const marca = S.marcas[s.id], deOutro = marca && marca.motorista_id !== S.sess?.user?.id && ['entregue', 'nao_entregue'].includes(marca.tipo);
@@ -327,8 +347,10 @@ function assinaturaNaObservacao(texto) {
     const link = /^https:\/\/(?:(?:www\.)?google\.[a-z.]+\/maps(?=[/?#]|$)|maps\.google\.[a-z.]+(?=[/?#]|$)|maps\.app\.goo\.gl(?=[/?#]|$)|goo\.gl\/maps(?=[/?#]|$))/i.test(s.link_maps || '') ? s.link_maps : '';
     const locationStatus = s.location_status || (s.link_maps ? 'confirmed_pin' : (s.busca || s.local_entrega?.endereco ? 'address_only' : 'not_received'));
     const pino = locationStatus === 'confirmed_pin' && (link || hasLoc); // same rule as the map button
-    h += '<span class="tag ' + (pino || locationStatus === 'address_confirmed' ? 'certo' : 'outro') + '">' +
+    const solta = liberada(s.id), motoristaSabe = solta || s.local_conhecido === true;
+    h += '<span class="tag ' + (pino || motoristaSabe || locationStatus === 'address_confirmed' ? 'certo' : 'outro') + '">' +
       (pino ? '📍 Pino confirmado pelo cliente' :
+        motoristaSabe ? '✓ Motorista sabe onde é' :
         locationStatus === 'not_needed' && !link && !hasLoc ? 'Sem link: cliente retira ou motorista já conhece o local.' :
         locationStatus === 'address_confirmed' ? '✓ Endereço confirmado pelo cliente' + (link || hasLoc ? '' : ' · sem pino') :
         locationStatus === 'address_only' ? '⚠ Endereço aproximado · sem pino confirmado' :
@@ -377,8 +399,10 @@ function assinaturaNaObservacao(texto) {
       : link ? link
       : '';
     const rotulo = hasLoc ? 'Navegar' : 'Abrir local no mapa';
-    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso simples">' + (locationStatus === 'address_confirmed' ? 'O cliente confirmou: entregar no endereço acima.' : 'Sem localização do cliente: o endereço está acima.') + '</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>'; h += localBox(s, hasLoc, link, deOutro);
-    if (foraDaRota(s.id)) h += '<p class="aviso atencao" role="status">A loja segurou esta entrega' + (deOutro ? '.' : ' depois do seu registro. O que você marcou continua guardado.') + '</p>';
+    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso simples">' + (locationStatus === 'address_confirmed' ? 'O cliente confirmou: entregar no endereço acima.' : motoristaSabe ? 'Sem mapa: entrega liberada por quem conhece o local.' : 'Sem localização do cliente: o endereço está acima.') + '</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>'; h += localBox(s, hasLoc, link, deOutro);
+    const quem = (S.est.sabe || {})[s.id]?.motorista_id; // empty when the release was made on another day: the marks are read per day
+    if (motoristaSabe && intocada(s)) h += '<div class="salvar-local"><span>' + (!quem ? 'Um motorista disse' : quem === S.sess?.user?.id ? 'Você disse' : 'O outro motorista disse') + ' que sabe onde é esta entrega.</span><button type="button" data-a="seiDesfaz" data-id="' + esc(s.id) + '">Desfazer: não sei onde é</button></div>';
+    if (foraDaRota(s.id) && !solta) h += '<p class="aviso atencao" role="status">A loja segurou esta entrega' + (deOutro ? '.' : ' depois do seu registro. O que você marcou continua guardado.') + '</p>';
     if (deOutro) h += '<p class="aviso atencao" role="status">' + (done ? 'Já entregue' : 'Já marcada como não entregue') + ' por outro motorista.</p>';
     if (S.conflito[s.id]) h += '<p class="aviso atencao" role="alert">Há uma marcação deste celular aguardando revisão: outro motorista já marcou esta entrega. Ela não será enviada automaticamente.</p>';
     if (S.ui.block[s.id]) h += '<span class="aviso atencao" role="status">Há pedido de assinatura na observação. Fotografe a via assinada antes de concluir.</span>';
@@ -464,8 +488,8 @@ function assinaturaNaObservacao(texto) {
   }
 
   /* ---------- ações ---------- */
-  const achar = (id) => (S.lista.stops || []).find((s) => s.id === id) || (S.est.guardadas || {})[id];
-  const naoDesfaz = (s) => foraDaRota(s.id) && registros(s) === 1 && !confirm( // last record on a held stop: clearing it takes the stop off the route
+  const achar = (id) => (S.lista.stops || []).find((s) => s.id === id) || (S.lista.waits || []).find((w) => w.id === id && temParada(w))?.parada || (S.est.guardadas || {})[id];
+  const naoDesfaz = (s) => foraDaRota(s.id) && !liberada(s.id) && registros(s) === 1 && !confirm( // last record on a held stop: clearing it takes the stop off the route
     'A loja segurou esta entrega. Se desfizer, ela sai da sua rota e você não consegue marcar de novo. Desfazer mesmo assim?');
   const faltaFoto = (s) => s.pedidos.some((p, j) => requerAssinatura(s, p) && !S.est.nota[s.id + '-' + j]);
   async function marcaDeOutro(id) {
@@ -522,6 +546,13 @@ function assinaturaNaObservacao(texto) {
       if (!was && faltaFoto(s)) { S.ui.block[id] = true; S.ui.detalhes[id] = true; render(); return; }
       S.est.done[id] = !was; if (!was) delete S.est.falha[id]; S.ui.block[id] = false;
       await salvarEstado(); await registrar(was ? 'entrega_desfeita' : 'entregue', { parada: id, pedidos: s.pedidos.map((p) => p.num) });
+    } else if (a === 'sei') { (S.ui.sei ||= {})[id] = true; }
+    else if (a === 'seiNao') { delete S.ui.sei[id]; }
+    else if (a === 'seiSim' || a === 'seiDesfaz') {
+      const s = achar(id), tipo = a === 'seiSim' ? 'local_conhecido' : 'local_conhecido_desfeito';
+      if (S.ui.sei) delete S.ui.sei[id];
+      (S.est.sabe ||= {})[id] = { tipo: tipo, motorista_id: S.sess?.user?.id };
+      await salvarEstado(); await registrar(tipo, { parada: id, pedidos: s.pedidos.map((p) => p.num) });
     } else if (a === 'abreFalha') { S.ui.failOpen[id] = true; }
     else if (a === 'fechaFalha') { S.ui.failOpen[id] = false; if (S.ui.dataOpen) delete S.ui.dataOpen[id]; }
     else if (a === 'motivo' && MOTIVOS_COM_DATA.includes(b.dataset.v) && !b.dataset.semdata) { S.ui.failOpen[id] = false; (S.ui.dataOpen = S.ui.dataOpen || {})[id] = b.dataset.v; }
@@ -580,7 +611,7 @@ function assinaturaNaObservacao(texto) {
   });
 
   /* ---------- onde o motorista estava (só nomes fixos, nunca texto de cliente) ---------- */
-  const TOQUES = { done: 'Marcar entrega', undo: 'Desfazer', abreFalha: 'Não consegui entregar', fechaFalha: 'Cancelar', motivo: 'Escolher motivo', motivoData: 'Enviar com esta data', forma: 'Forma de pagamento', avisou: 'Avisar espera', nota: 'Foto da notinha', copiarCoordenadas: 'Copiar coordenadas', pendentes: 'Só pendentes', bairro: 'Filtro de bairro', amanha: 'Amanhã', atualizar: 'Atualizar', enviarJa: 'Enviar agora' };
+  const TOQUES = { done: 'Marcar entrega', undo: 'Desfazer', abreFalha: 'Não consegui entregar', fechaFalha: 'Cancelar', motivo: 'Escolher motivo', motivoData: 'Enviar com esta data', forma: 'Forma de pagamento', avisou: 'Avisar espera', sei: 'Eu sei onde é a entrega', seiSim: 'Sim, sei onde é', seiNao: 'Cancelar', seiDesfaz: 'Desfazer: não sei onde é', nota: 'Foto da notinha', copiarCoordenadas: 'Copiar coordenadas', pendentes: 'Só pendentes', bairro: 'Filtro de bairro', amanha: 'Amanhã', atualizar: 'Atualizar', enviarJa: 'Enviar agora' };
   let toque = null, tela = null;
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('button, a.btn');
@@ -814,11 +845,15 @@ function assinaturaNaObservacao(texto) {
   let atualizando = false;
   function resumirPauta(antes, depois) {
     if (!antes) return '';
-    const porId = (lista) => new Map((lista.stops || []).map(s => [s.id, JSON.stringify(s)]));
+    // the driver's route: a released stop counts even while the store's list still has it in waits, and moving to stops is not news
+    const rota = (lista) => (lista.stops || []).filter((s) => !seguraDeNovo(s)).concat((lista.waits || []).filter((w) => temParada(w) && sabe(w.id, 'local_conhecido')).map((w) => w.parada));
+    const porId = (lista) => new Map(rota(lista).map(s => [s.id, JSON.stringify({ ...s, local_conhecido: undefined })]));
     const anterior = porId(antes), atual = porId(depois);
-    const idsSeg = (lista) => new Set((lista.waits || []).filter((w) => w.segurada).map((w) => w.id));
-    const segAntes = idsSeg(antes), segDepois = idsSeg(depois);
-    const seguradas = [...segDepois].filter((id) => !segAntes.has(id)).length;
+    const idsSeg = (lista, naRota) => new Set((lista.waits || []).filter((w) => w.segurada).concat((lista.stops || []).filter(seguraDeNovo)).map((w) => w.id).filter((id) => !naRota.has(id)));
+    const segAntes = idsSeg(antes, anterior), segDepois = idsSeg(depois, atual);
+    const novasSeg = [...segDepois].filter((id) => !segAntes.has(id));
+    const canceladas = novasSeg.filter((id) => anterior.has(id) && (sabe(id, 'local_conhecido') || (antes.stops || []).some((s) => s.id === id && s.local_conhecido === true)) && intocada({ id: id, pedidos: [] })).length; // the material may already be on the truck
+    const seguradas = novasSeg.length - canceladas;
     let novas = 0, retiradas = 0, alteradas = 0;
     for (const [id, dados] of atual) {
       if (!anterior.has(id)) novas++;
@@ -826,6 +861,7 @@ function assinaturaNaObservacao(texto) {
     }
     for (const id of anterior.keys()) if (!atual.has(id) && !segDepois.has(id)) retiradas++;
     const partes = [
+      canceladas && (canceladas === 1 ? '1 entrega liberada pelo motorista voltou a ficar segurada: não carregar' : canceladas + ' entregas liberadas pelo motorista voltaram a ficar seguradas: não carregar'),
       novas && (novas === 1 ? '1 entrega nova' : novas + ' entregas novas'),
       retiradas && (retiradas === 1 ? '1 entrega retirada' : retiradas + ' entregas retiradas'),
       seguradas && (seguradas === 1 ? '1 entrega segurada' : seguradas + ' entregas seguradas'),
