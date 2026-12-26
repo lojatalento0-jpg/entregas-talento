@@ -5,17 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2b292a">
 <title>Entregas Talento</title>
-<link rel="manifest" href="manifest.webmanifest?v=44">
-<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest?v=45">
+<link rel="icon" href="entregas.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="padrao.css?v=44">
-<link rel="stylesheet" href="app.css?v=44">
+<link rel="stylesheet" href="padrao.css?v=45">
+<link rel="stylesheet" href="app.css?v=45">
 </head>
 <body>
 <header class="topo">
-  <img src="marca.png" alt=""><div class="nome"><h1 id="titulo">Entregas de hoje</h1><small id="quem"></small></div>
+  <a id="portal" class="btn" href="../portal-talento/" hidden>← Portal</a><img src="marca.png" alt=""><div class="nome"><h1 id="titulo">Entregas de hoje</h1><small id="quem"></small></div>
   <div class="acoes"><button type="button" id="amanha" class="btn" aria-pressed="false">Amanhã</button><button type="button" id="atualizar" class="btn" aria-label="Atualizar a lista de entregas">↻ Atualizar</button></div>
 </header>
+<script>/* Only who signed in through the Portal sees the way back; drivers opening the icon must not leave the app offline. */
+try{document.getElementById('portal').hidden=!localStorage.getItem('talento-portal-session');}catch(e){}
+</script>
 <section class="painel" aria-label="Resumo do dia">
   <div class="cont"><b id="contador">0/0</b><span>paradas feitas</span></div>
   <div class="bar"><div id="barra"></div></div>
@@ -41,8 +44,8 @@ function erroNaTela(msg){var m=document.getElementById('main');if(!m)return;wind
 window.addEventListener('error',function(e){erroNaTela(String(e.message||e)+' (linha '+(e.lineno||'?')+')');});
 window.addEventListener('unhandledrejection',function(e){erroNaTela(String((e.reason&&e.reason.message)||e.reason));});
 </script>
-<script src="config.js?v=44"></script>
-<script src="app.js?v=44"></script>
+<script src="config.js?v=45"></script>
+<script src="app.js?v=45"></script>
 </body>
 </html>
 

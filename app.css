@@ -14,6 +14,8 @@ button:disabled{opacity:.6;cursor:default}
 /* Cabeçalho: rola junto com a lista, para não tomar tela no celular pequeno */
 .topo{position:static}
 .topo .nome{flex:1 1 180px}
+#portal:not([hidden])~.nome{flex-basis:100px}
+@media (max-width:340px){#portal:not([hidden])~img{display:none}}
 .topo .acoes{display:flex;gap:8px;flex:1 1 240px}
 .topo .acoes .btn{flex:1 1 0;padding:0 8px}
 .topo [aria-pressed="true"]{background:#fff;border-color:#fff;color:var(--marca-escura)}
