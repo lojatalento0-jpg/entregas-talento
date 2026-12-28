@@ -749,8 +749,8 @@ function assinaturaNaObservacao(texto) {
     await kvSet('sessao', S.sess); if (PROVEDORES[p]) await kvSet('ultimoLogin', p);
   }
 
-  /* ---------- PIN: bloqueio a cada 1 hora, funciona sem internet ---------- */
-  const PIN_MIN = 60, PIN_TENTATIVAS = 5;
+  /* ---------- PIN: pedido uma vez por dia, funciona sem internet ---------- */
+  const PIN_TENTATIVAS = 5;
   let travado = false;
   async function hashPin(pin, salt) {
     const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
@@ -762,7 +762,7 @@ function assinaturaNaObservacao(texto) {
   function telaCriarPin(msg) {
     return new Promise((ok) => {
       const L = $('login'); L.hidden = false; travado = true;
-      L.innerHTML = moldura('Crie seu PIN', '4 números para abrir o app. Ele será pedido a cada 1 hora e funciona mesmo sem sinal.', '' + (msg ? '<p class="aviso erro" role="alert">' + esc(msg) + '</p>' : '') +
+      L.innerHTML = moldura('Crie seu PIN', '4 números para abrir o app. Ele será pedido uma vez por dia e funciona mesmo sem sinal.', '' + (msg ? '<p class="aviso erro" role="alert">' + esc(msg) + '</p>' : '') +
         '<form id="pForm">' + campoPin('p1', 'PIN (4 números)') + campoPin('p2', 'Repita o PIN') + '<button type="submit" class="prim">Salvar PIN</button></form>');
       $('p1').focus();
       $('pForm').onsubmit = async (ev) => {
@@ -810,7 +810,7 @@ function assinaturaNaObservacao(texto) {
     const P = await kvGet('pin');
     if (!P) { await telaCriarPin(); return; }
     const t = (await kvGet('desbloqueio')) || 0;
-    if (Date.now() - t > PIN_MIN * 60000) await telaPin();
+    if (new Date(t).toDateString() !== new Date().toDateString()) await telaPin();
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') conferirTrava(); });
   setInterval(conferirTrava, 30000);
