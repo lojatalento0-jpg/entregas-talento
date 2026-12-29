@@ -60,3 +60,14 @@ test('file list follows the version in index.html', () => {
   const v = sw.match(/const V = '(\d+)'/)[1];
   for (const f of ['app.css', 'app.js', 'config.js', 'manifest.webmanifest']) assert.ok(html.includes(f + '?v=' + v), f + ' ?v=' + v + ' missing in index.html');
 });
+
+test('reset link opens its own page, and only old Entregas caches are deleted', async () => {
+  const page = { page: 'reset' };
+  const worker = loadWorker(() => new Promise(() => {}), { 'https://example.test/redefinir-senha.html': page, 'index.html': { page: 'app' } });
+  let result;
+  worker.listeners.fetch({ request: { url: 'https://example.test/redefinir-senha.html', method: 'GET', mode: 'navigate' }, respondWith: (p) => { result = p; }, waitUntil: () => {} });
+  assert.equal(await result, page);
+  const sw = fs.readFileSync(require.resolve('../sw.js'), 'utf8');
+  for (const f of ['redefinir-senha.html', 'privacidade.html', 'termos.html']) assert.ok(sw.includes("'" + f + "'"), f + ' not saved at install');
+  assert.match(sw, /startsWith\('talento-entregas-'\)/);
+});

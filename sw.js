@@ -1,10 +1,10 @@
 /* Guarda o app no celular para abrir sem sinal. Dados da loja (Supabase) nunca são cacheados aqui. */
-const V = '47';
+const V = '48';
 const VERSAO = 'talento-entregas-v' + V;
 // Same URLs index.html asks for (keep ?v= in step with index.html): an exact hit answers without the network.
-const ARQUIVOS = ['./', 'index.html', 'padrao.css?v=' + V, 'app.css?v=' + V, 'app.js?v=' + V, 'config.js?v=' + V, 'manifest.webmanifest?v=' + V, 'logo.png', 'marca.png'];
+const ARQUIVOS = ['./', 'index.html', 'padrao.css?v=' + V, 'app.css?v=' + V, 'app.js?v=' + V, 'config.js?v=' + V, 'manifest.webmanifest?v=' + V, 'logo.png', 'marca.png', 'redefinir-senha.html', 'privacidade.html', 'termos.html'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSAO).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('talento-entregas-') && k !== VERSAO).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== self.location.origin) return;
@@ -24,7 +24,7 @@ self.addEventListener('fetch', (e) => {
       }
     })();
     // Open at once from the phone's copy; refresh that copy in the background (weak signal on the road).
-    const guardado = await cache.match(e.request) || (e.request.mode === 'navigate' ? await cache.match('index.html') : null);
+    const guardado = await cache.match(e.request) || (e.request.mode === 'navigate' ? await cache.match(e.request, { ignoreSearch: true }) || await cache.match('index.html') : null);
     if (guardado) { e.waitUntil(rede.catch(() => {})); return guardado; }
     try { return await rede; } catch { return await cache.match(e.request, { ignoreSearch: true }) || Response.error(); }
   })());

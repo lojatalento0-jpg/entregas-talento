@@ -48,22 +48,25 @@
     let t = null, b = null; try { t = tela; b = toque; } catch (e) { /* erro antes do rastreio nascer */ }
     await api('/rest/v1/rpc/send_delivery_report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_kind: 'error', p_description: String(texto).slice(0, 300), p_impact: 'blocked', p_tela: t, p_botao: b }) });
   };
+  // a hung request must end: without this one stuck answer holds the queue and the button
+  const limite = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
   async function api(path, opt) {
     opt = opt || {};
     const h = Object.assign({ apikey: CFG.anonKey, Authorization: 'Bearer ' + (S.sess ? S.sess.access_token : CFG.anonKey) }, opt.headers || {});
-    const r = await fetch(CFG.supabaseUrl + path, Object.assign({}, opt, { headers: h }));
+    const r = await fetch(CFG.supabaseUrl + path, Object.assign({}, opt, { headers: h, signal: opt.signal || limite(opt.body instanceof Blob ? 60000 : 15000) }));
     if (r.status === 401 && S.sess && !opt._retry) { await renovar(); return api(path, Object.assign({}, opt, { _retry: true })); }
     if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 200));
     return r;
   }
+  const RECUSA = new Set([400, 401, 403]); // anything else (429, 5xx) is a passing failure: the session stays
   async function entrar(email, senha) {
-    const r = await fetch(CFG.supabaseUrl + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: CFG.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, password: senha }) });
-    if (!r.ok) throw new Error('Login não aceito');
+    const r = await fetch(CFG.supabaseUrl + '/auth/v1/token?grant_type=password', { method: 'POST', signal: limite(15000), headers: { apikey: CFG.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, password: senha }) });
+    if (!r.ok) throw new Error(RECUSA.has(r.status) ? 'Login não aceito' : 'Login indisponível ' + r.status);
     S.sess = await r.json(); await kvSet('sessao', S.sess);
   }
   async function renovar() {
-    const r = await fetch(CFG.supabaseUrl + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: CFG.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: S.sess.refresh_token }) });
-    if (!r.ok) throw new Error('Sessão expirada');
+    const r = await fetch(CFG.supabaseUrl + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', signal: limite(15000), headers: { apikey: CFG.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: S.sess.refresh_token }) });
+    if (!r.ok) throw new Error(RECUSA.has(r.status) ? 'Sessão expirada' : 'Login indisponível ' + r.status);
     S.sess = await r.json(); await kvSet('sessao', S.sess);
   }
   async function baixarLista() {
@@ -84,20 +87,21 @@
     const motivo = (dados.motivo || '') + (/^\d{4}-\d{2}-\d{2}$/.test(nova) ? ' · para ' + nova.slice(8) + '/' + nova.slice(5, 7) : '');
     marcas[parada] = { tipo: e.tipo, motivo, motorista_id: e.motorista_id || '' };
   }
-  async function buscarMarcacoes(data = S.data, sabe = {}) {
+  async function buscarMarcacoes(data = S.data, sabe = {}, signal) {
     const marcas = {};
     for (let inicio = 0; ; inicio += 500) {
       const url = '/rest/v1/marcacoes_equipe?data=eq.' + data + '&select=evento_id,tipo,parada,motivo,nova_data,motorista_id&order=evento_id.asc&limit=500&offset=' + inicio;
-      const eventos = await (await api(url)).json();
+      const eventos = await (await api(url, { signal })).json();
       eventos.forEach(e => { if (TIPOS_LOCAL.has(e.tipo)) sabe[e.parada] = { tipo: e.tipo, motorista_id: e.motorista_id }; else aplicarEvento(marcas, e); });
       if (eventos.length < 500) break;
     }
     return marcas;
   }
-  async function atualizarMarcacoes() {
+  async function atualizarMarcacoes(signal) {
     if (DEMO || !S.sess || !navigator.onLine) return 'offline';
-    const sabe = {}, marcas = await buscarMarcacoes(S.data, sabe);
+    const sabe = {}, marcas = await buscarMarcacoes(S.data, sabe, signal);
     const pendentes = (await filaAll()).filter(e => e.data === S.data).sort((a, b) => a.ts.localeCompare(b.ts));
+    if (signal?.aborted) throw new Error('demorou'); // the tap already went on without this answer
     // v41: the server only returns marks of stops in today's route. A held stop gets none back: keep what this phone already knows.
     for (const [id, m] of Object.entries(S.est.outros || {})) if (!marcas[id] && m.motorista_id !== S.sess.user.id) marcas[id] = m;
     S.est.outros = Object.fromEntries(Object.entries(marcas).filter(([, m]) => ['entregue', 'nao_entregue'].includes(m.tipo) && m.motorista_id !== S.sess.user.id));
@@ -138,7 +142,12 @@
     const e = { id: uid(), tipo: tipo, data: S.data, ts: new Date().toISOString(), dados: dados, foto: fotoKey || null };
     await filaPut(e); await contarFila(); sincronizar();
   }
-  async function contarFila() { S.fila = (await filaAll()).length; pintarSinal(); }
+  async function contarFila() {
+    const itens = await filaAll();
+    S.fila = itens.filter((e) => !e.conflito).length;
+    S.retidas = new Set(itens.filter((e) => e.conflito).map((e) => e.data + e.dados.parada)).size; // kept on the phone, never sent over another driver's mark
+    pintarSinal();
+  }
   let sincronizando = false;
   async function sincronizar() {
     if (DEMO || sincronizando || !navigator.onLine || !S.sess) return pintarSinal();
@@ -153,6 +162,7 @@
         const parada = e.dados && e.dados.parada;
         const atual = parada && marcas[parada];
         if (TIPOS_STATUS.has(e.tipo) && atual && ['entregue', 'nao_entregue'].includes(atual.tipo) && atual.motorista_id !== S.sess.user.id) {
+          if (!e.conflito) await filaPut(Object.assign({}, e, { conflito: true }));
           if (e.data === S.data) { S.conflito[parada] = true; refreshMarks = true; }
           continue;
         }
@@ -208,8 +218,10 @@
     const el = $('sinal'); if (!el) return;
     pintarPauta();
     if (DEMO) { el.className = 'sinal'; el.textContent = 'Modo demonstração: nada é enviado para a loja.'; return; }
-    if (!navigator.onLine) { el.className = 'sinal off'; el.textContent = 'Sem internet. ' + (S.fila ? S.fila + ' registro(s) salvo(s) no celular, aguardando envio.' : 'Nenhum registro aguardando envio.'); pintarPauta(); return; }
-    if (S.fila) { el.className = 'sinal'; el.innerHTML = (sincronizando ? 'Enviando ' : 'Esperando envio: ') + S.fila + ' registro(s). <button type="button" id="enviarJa">Enviar agora</button>'; const b = $('enviarJa'); if (b) b.onclick = sincronizar; return; }
+    const retidas = !S.retidas ? '' : S.retidas === 1 ? ' 1 marcação não enviada: outro motorista já tinha marcado.' : ' ' + S.retidas + ' marcações não enviadas: outro motorista já tinha marcado.';
+    if (!navigator.onLine) { el.className = 'sinal off'; el.textContent = 'Sem internet. ' + (S.fila ? S.fila + ' registro(s) salvo(s) no celular, aguardando envio.' : 'Nenhum registro aguardando envio.') + retidas; pintarPauta(); return; }
+    if (S.fila) { el.className = 'sinal'; el.innerHTML = (sincronizando ? 'Enviando ' : 'Esperando envio: ') + S.fila + ' registro(s). <button type="button" id="enviarJa">Enviar agora</button>' + retidas; const b = $('enviarJa'); if (b) b.onclick = sincronizar; return; }
+    if (retidas) { el.className = 'sinal'; el.textContent = retidas.trim(); return; }
     el.className = 'sinal ok'; el.textContent = 'Nenhum registro aguardando envio para a loja.'; pintarPauta();
   }
   const waLink = (d, txt) => 'https://wa.me/' + (d ? '55' + d : '') + (txt ? '?text=' + encodeURIComponent(txt) : '');
@@ -219,7 +231,7 @@
     return { cidade, bairro, chave: JSON.stringify([cidade, bairro]) };
   }
 
-  function filtroBairros(locais) {
+  function filtros(locais, stops) {
     const grupos = new Map();
     const cidades = new Set();
     locais.forEach(({ chave, cidade, bairro }) => {
@@ -228,10 +240,12 @@
       grupos.get(chave).total++;
     });
     if (grupos.size < 2 || !grupos.has(S.ui.bairro)) S.ui.bairro = null;
-    if (grupos.size < 2) return '';
+    const faltam = stops.filter((s, i) => (S.ui.bairro === null || S.ui.bairro === locais[i].chave) && !S.est.done[s.id] && !S.est.falha[s.id]).length;
+    const pendentes = '<button type="button" class="filtro-pendentes" data-a="pendentes" aria-pressed="' + S.ui.soPendentes + '">Faltam entregar ' + faltam + '</button>';
+    if (grupos.size < 2) return pendentes;
     const botao = (chave, texto) => '<button type="button" data-a="bairro" data-bairro="' +
       esc(chave ?? '') + '" aria-pressed="' + (chave === S.ui.bairro) + '">' + esc(texto) + '</button>';
-    let h = '<div class="filtro-bairros" role="group" aria-label="Filtrar paradas por bairro">' + botao(null, 'Todos');
+    let h = '<div class="filtro-bairros" role="group" aria-label="Filtrar paradas">' + pendentes + botao(null, 'Todos');
     for (const [chave, { cidade, bairro, total }] of grupos) {
       const nome = bairro && cidade && cidades.size > 1 ? bairro + ' · ' + cidade : bairro || cidade || 'Sem bairro';
       h += botao(chave, nome + ' ' + total);
@@ -263,7 +277,7 @@
     pintarSinal();
     if (S.ui.amanha) { pintarAmanha(); return; }
     const L = S.lista;
-    if (!L) { S.ui.bairro = null; $('main').innerHTML = '<p class="vazio">Ainda não há lista para hoje. Abra o app no Wi-Fi da loja depois que a pauta for carregada.</p>'; return; }
+    if (!L) { S.ui.bairro = null; $('main').innerHTML = '<p class="vazio">' + (S.busca === 'ok' ? 'Ainda não há lista para hoje. Abra o app no Wi-Fi da loja depois que a pauta for carregada.' : S.busca === 'falhou' || !navigator.onLine ? 'Não consegui buscar a lista de hoje. Quando tiver sinal, toque em Atualizar.' : 'Procurando a lista de hoje…') + '</p>'; return; }
     const stops = paradas(), naRota = new Set(stops.map((s) => s.id));
     const espera = (L.waits || []).filter((w) => !(naRota.has(w.id) && foraDaRota(w.id)));
     const deNovo = (L.stops || []).filter(seguraDeNovo).map((s) => ({ id: s.id, nome: s.nome, num: s.pedidos.map((p) => p.num).join(', '), data: String(s.pedidos[0]?.data || '').replace(/^\d{4}-(\d{2})-(\d{2})$/, '$2/$1'), resumo: [s.prazo, s.bairro, s.cidade].filter(Boolean).join(' · '), segurada: true, parada: s }));
@@ -272,11 +286,10 @@
     $('contador').textContent = feitos + '/' + stops.length;
     $('barra').style.width = (stops.length ? Math.round(feitos / stops.length * 100) : 0) + '%';
     let cred = 0, rec = 0; stops.forEach((s) => s.pedidos.forEach((p) => { if (requerAssinatura(s, p)) cred++; if (p.pay === 'receber') rec++; }));
-    $('chips').innerHTML = '<span><b>' + cred + '</b> crediário p/ assinar</span><span><b>' + rec + '</b> a receber</span><span><b>' + aguardando.filter((w) => !S.est.avisou[w.id]).length + '</b> aguardando cliente</span>' + (seguradas.length ? '<span class="seg"><b>' + seguradas.length + '</b> ' + (seguradas.length === 1 ? 'segurada' : 'seguradas') + '</span>' : '');
+    $('chips').innerHTML = [[cred, 'crediário p/ assinar'], [rec, 'a receber'], [aguardando.filter((w) => !S.est.avisou[w.id]).length, 'aguardando cliente']].filter(([n]) => n).map(([n, t]) => '<span><b>' + n + '</b> ' + t + '</span>').join('') +
+      (seguradas.length ? '<button type="button" class="seg"><b>' + seguradas.length + '</b> ' + (seguradas.length === 1 ? 'segurada' : 'seguradas') + ': não carregar</button>' : '');
     const locais = stops.map(localParada);
-    const noBairro = filtroBairros(locais);
-    let h = '<button type="button" class="filtro-pendentes" data-a="pendentes" aria-pressed="' +
-      S.ui.soPendentes + '">Faltam entregar</button>' + noBairro;
+    let h = filtros(locais, stops);
     let visiveis = 0;
     stops.forEach((s, i) => {
       const local = locais[i];
@@ -286,9 +299,8 @@
       visiveis++;
     });
     if (S.ui.soPendentes && !visiveis) h += '<p class="vazio">Nenhuma entrega pendente neste filtro.</p>';
-    if (seguradas.length) h += '<h2 class="sec">Seguradas: não carregar</h2>' + seguradas.map((w) => '<div class="espera segurada"><strong>' + esc(w.obs || 'SEGURADA: não carregar.') + '</strong><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span>' + botaoSei(w) + '</div>').join('');
-    h += '<h2 class="sec">Aguardando o cliente avisar</h2>';
-    h += aguardando.map((w) => '<div class="espera"><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span><span>Obs.: ' + esc(w.obs) + '</span><button type="button" data-a="avisou" data-id="' + esc(w.id) + '">' + (S.est.avisou[w.id] ? 'Cliente avisou: entra na próxima pauta' : 'Cliente avisou que pode levar') + '</button></div>').join('') || '<p class="vazio">Nenhum.</p>';
+    if (seguradas.length) h += '<h2 class="sec" id="seguradas">Seguradas: não carregar</h2>' + seguradas.map((w) => '<div class="espera segurada"><strong>' + esc(w.obs || 'SEGURADA: não carregar.') + '</strong><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span>' + botaoSei(w) + '</div>').join('');
+    if (aguardando.length) h += '<h2 class="sec">Aguardando o cliente avisar</h2>' + aguardando.map((w) => '<div class="espera"><b>' + esc(w.nome) + '</b><span>Pedido ' + esc(w.num) + ' · ' + esc(w.data) + '</span><span>' + esc(w.resumo) + '</span><span>Obs.: ' + esc(w.obs) + '</span><button type="button" data-a="avisou" data-id="' + esc(w.id) + '">' + (S.est.avisou[w.id] ? 'Cliente avisou: entra na próxima pauta' : 'Cliente avisou que pode levar') + '</button></div>').join('');
     h += fechamento();
     $('main').innerHTML = h;
   }
@@ -480,9 +492,14 @@ function assinaturaNaObservacao(texto) {
     const st = paradas();
     const nome = (s) => primeiro(s.nome) + ' (' + s.pedidos.map((p) => p.num).join(', ') + ')';
     const ent = st.filter((s) => S.est.done[s.id]), fal = st.filter((s) => S.est.falha[s.id]), pen = st.filter((s) => !S.est.done[s.id] && !S.est.falha[s.id]);
+    // both drivers get the same list: payment and photo of the other's stops exist only on the other phone
+    const deOutro = (s) => { const m = S.marcas[s.id]; return !!(m && m.motorista_id && S.sess && m.motorista_id !== S.sess.user.id && ['entregue', 'nao_entregue'].includes(m.tipo)); };
+    const meu = (s) => !deOutro(s), falhou = (s) => nome(s) + ' – ' + S.est.falha[s.id].toLowerCase();
     let ct = 0, cf = 0; const rec = [];
-    ent.forEach((s) => s.pedidos.forEach((p, j) => { const k = s.id + '-' + j; if (requerAssinatura(s, p)) { ct++; if (S.est.nota[k]) cf++; } if (p.pay === 'receber') rec.push(p.num + ': ' + (S.est.forma[k] || 'forma não marcada') + ' · ' + p.payNote); }));
-    const linhas = ['Entregues: ' + (ent.map(nome).join(', ') || 'nenhuma'), 'Não entregues: ' + (fal.map((s) => nome(s) + ' – ' + S.est.falha[s.id].toLowerCase()).join('; ') || 'nenhuma'), 'Faltam: ' + (pen.map(nome).join(', ') || 'nenhuma'), 'Assinaturas indicadas: fotos ' + cf + ' de ' + ct, 'Recebido na entrega: ' + (rec.join('; ') || 'nada')];
+    ent.filter(meu).forEach((s) => s.pedidos.forEach((p, j) => { const k = s.id + '-' + j; if (requerAssinatura(s, p)) { ct++; if (S.est.nota[k]) cf++; } if (p.pay === 'receber') rec.push(p.num + ': ' + (S.est.forma[k] || 'forma não marcada') + ' · ' + p.payNote); }));
+    const linhas = ['Entregues: ' + (ent.filter(meu).map(nome).join(', ') || 'nenhuma'), 'Não entregues: ' + (fal.filter(meu).map(falhou).join('; ') || 'nenhuma'), 'Faltam: ' + (pen.map(nome).join(', ') || 'nenhuma'), 'Assinaturas indicadas: fotos ' + cf + ' de ' + ct, 'Recebido na entrega: ' + (rec.join('; ') || 'nada')];
+    if (ent.some(deOutro)) linhas.push('Entregues por outro motorista: ' + ent.filter(deOutro).map(nome).join(', '));
+    if (fal.some(deOutro)) linhas.push('Não entregues por outro motorista: ' + fal.filter(deOutro).map(falhou).join('; '));
     const txt = '*Fechamento das entregas ' + S.data.split('-').reverse().join('/') + (S.motorista ? ' – ' + S.motorista : '') + '*\n' + linhas.map((l) => '• ' + l).join('\n');
     return '<section class="fecha"><h2>Fechamento do dia</h2><div class="nums"><div><b>' + ent.length + '</b>entregues</div><div><b>' + fal.length + '</b>não entregues</div><div><b>' + pen.length + '</b>faltam</div></div><ul>' + linhas.map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul><a class="btn" href="' + waLink(LOJA_TEL, txt) + '">Enviar fechamento para a loja</a></section>';
   }
@@ -494,27 +511,31 @@ function assinaturaNaObservacao(texto) {
   const faltaFoto = (s) => s.pedidos.some((p, j) => requerAssinatura(s, p) && !S.est.nota[s.id + '-' + j]);
   async function marcaDeOutro(id) {
     if (DEMO || !navigator.onLine) return false;
-    try {
-      await atualizarMarcacoes();
-      const marca = S.marcas[id];
-      if (marca && marca.motorista_id !== S.sess.user.id && ['entregue', 'nao_entregue'].includes(marca.tipo)) {
-        alert('Outro motorista já marcou esta entrega. Confira a informação atualizada.');
-        return true;
-      }
-      return false;
-    } catch (err) {
-      console.warn('marcacoes', err);
-      alert('Não consegui conferir as marcações da equipe. Tente de novo com internet.');
-      return true;
-    }
+    // weak signal: go on with what the phone knows, as offline. sincronizar() checks again before sending.
+    const sinal = limite(5000);
+    try { await Promise.race([atualizarMarcacoes(sinal), new Promise((_, nao) => sinal.addEventListener('abort', () => nao(new Error('demorou'))))]); } catch (err) { console.warn('marcacoes', err); }
+    const marca = S.marcas[id];
+    if (!S.sess || !(marca && marca.motorista_id !== S.sess.user.id && ['entregue', 'nao_entregue'].includes(marca.tipo))) return false;
+    alert('Outro motorista já marcou esta entrega. Confira a informação atualizada.');
+    return true;
   }
   $('main').addEventListener('toggle', (ev) => {
     const el = ev.target;
     if (el.matches('.detalhes-entrega') && el.isConnected) (S.ui.detalhes ||= {})[el.dataset.id] = el.open;
   }, true);
+  const gravando = new Set(); // stops being marked: a second tap must not undo the first
   $('main').addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-a]'); if (!b || b.tagName === 'INPUT') return;
     const a = b.dataset.a, id = b.dataset.id;
+    if (!['done', 'motivo', 'motivoData', 'undo'].includes(a)) return agir(b, a, id);
+    if (gravando.has(id)) return;
+    const antes = b.innerHTML; gravando.add(id); b.disabled = true; b.textContent = 'Registrando…';
+    try { await agir(b, a, id); } finally {
+      if (b.isConnected) { b.disabled = false; b.innerHTML = antes; }
+      setTimeout(() => gravando.delete(id), a === 'done' ? 800 : 0); // same place, opposite meaning: a nervous double tap comes within this
+    }
+  });
+  async function agir(b, a, id) {
     if (a.startsWith('loc')) { await acaoLocal(a, id); return; }
     if (a === 'copiarCoordenadas') {
       const aviso = b.parentElement.querySelector('[role="status"]');
@@ -535,14 +556,15 @@ function assinaturaNaObservacao(texto) {
     if (a === 'bairro') {
       S.ui.bairro = b.dataset.bairro || null;
       render();
-      $('main').querySelector('.filtro-bairros [aria-pressed="true"]')?.focus();
+      $('main').querySelector('[data-a=bairro][aria-pressed="true"]')?.focus();
       return;
     }
     if (a === 'done') {
       const s = achar(id); // before the await: the list may change meanwhile
       if (S.est.done[id] && naoDesfaz(s)) return;
+      const was = !!S.est.done[id]; // what the driver saw when he tapped
       if (await marcaDeOutro(id)) return;
-      const was = !!S.est.done[id];
+      if (!!S.est.done[id] !== was) { render(); return; } // the store already had it
       if (!was && faltaFoto(s)) { S.ui.block[id] = true; S.ui.detalhes[id] = true; render(); return; }
       S.est.done[id] = !was; if (!was) delete S.est.falha[id]; S.ui.block[id] = false;
       await salvarEstado(); await registrar(was ? 'entrega_desfeita' : 'entregue', { parada: id, pedidos: s.pedidos.map((p) => p.num) });
@@ -583,6 +605,11 @@ function assinaturaNaObservacao(texto) {
       const sel = '[data-a="' + a + '"]' + ['id', 'k', 'v'].map((x) => b.dataset[x] ? '[data-' + x + '="' + CSS.escape(b.dataset[x]) + '"]' : '').join('');
       $('main').querySelector(sel)?.classList.add('pulso');
     }
+  }
+  $('chips').addEventListener('click', (ev) => {
+    if (!ev.target.closest('.seg')) return;
+    if (S.ui.amanha) voltarHoje();
+    $('seguradas')?.scrollIntoView();
   });
   $('main').addEventListener('change', async (ev) => {
     const el = ev.target; if (el.dataset.a !== 'nota' || !el.files || !el.files[0]) return;
@@ -733,7 +760,7 @@ function assinaturaNaObservacao(texto) {
         await kvSet('ultimoLogin', 'email');
         $('lSenha').type = 'password';
         setTimeout(() => { L.hidden = true; L.innerHTML = ''; iniciar(); }, 400);
-      } catch (e) { telaLogin(navigator.onLine ? 'Não entrou. Confira o e-mail e a senha.' : 'Sem internet. Para entrar a primeira vez precisa de sinal ou Wi-Fi.', 'email'); }
+      } catch (e) { telaLogin(navigator.onLine ? (e.message === 'Login não aceito' ? 'Não entrou. Confira o e-mail e a senha.' : 'Não consegui falar com a loja. Confira o sinal e tente de novo.') : 'Sem internet. Para entrar a primeira vez precisa de sinal ou Wi-Fi.', 'email'); }
     };
   }
   // Return from Apple/Google: Supabase puts the session in the URL hash. Returns true when it showed an error screen.
@@ -805,15 +832,16 @@ function assinaturaNaObservacao(texto) {
     await kvSet('sessao', null); await kvSet('pin', null); await kvSet('pinErros', 0);
     telaLogin(msg);
   }
-  async function conferirTrava() {
+  async function conferirTrava() { // true = a PIN was just accepted
     if (DEMO || travado || !S.sess) return;
     const P = await kvGet('pin');
     if (!P) { await telaCriarPin(); return; }
     const t = (await kvGet('desbloqueio')) || 0;
-    if (new Date(t).toDateString() !== new Date().toDateString()) await telaPin();
+    if (new Date(t).toDateString() !== new Date().toDateString()) { await telaPin(); return true; }
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') conferirTrava(); });
-  setInterval(conferirTrava, 30000);
+  const travaEAtualiza = async () => { if (await conferirTrava()) atualizarLista(); }; // the update was refused while the PIN was on screen
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') travaEAtualiza(); });
+  setInterval(travaEAtualiza, 30000);
 
   /* ---------- início ---------- */
   async function iniciar() {
@@ -834,6 +862,7 @@ function assinaturaNaObservacao(texto) {
     const info = await kvGet('lista-info-' + S.data) || {};
     S.pautaAtualizadaEm = info.atualizadaEm || null; S.pautaConferidaEm = info.conferidaEm || null;
     S.resumoPauta = info.resumo || '';
+    await contarFila();
     render();
     carregarMeus();
     await atualizarLista();
@@ -874,19 +903,19 @@ function assinaturaNaObservacao(texto) {
     if (atualizando || travado || (!DEMO && !S.sess)) return 'ocupado';
     if (S.data !== hoje()) { // virou o dia com o app aberto: troca para a lista de hoje
       S.ui.bairro = null;
-      S.ui.soPendentes = false;
+      S.ui.soPendentes = false; S.busca = '';
       S.data = hoje(); S.est = (await kvGet(estKey())) || { done: {}, falha: {}, nota: {}, forma: {}, avisou: {} };
       S.marcas = Object.assign({}, S.est.outros); S.conflito = {};
       S.lista = await kvGet('lista-' + S.data);
       const info = await kvGet('lista-info-' + S.data) || {};
       S.pautaAtualizadaEm = info.atualizadaEm || null; S.pautaConferidaEm = info.conferidaEm || null;
       S.resumoPauta = info.resumo || '';
-      render();
+      if (S.ui.amanha) voltarHoje(); else render();
     }
     if (!navigator.onLine && !DEMO) return 'offline';
     atualizando = true;
     try {
-      const resposta = await baixarLista();
+      const resposta = await baixarLista(); S.busca = 'ok';
       if (resposta) {
         const nova = DEMO ? resposta : resposta.conteudo;
         const atualizadaEm = DEMO ? new Date().toISOString() : resposta.atualizado_em;
@@ -899,10 +928,12 @@ function assinaturaNaObservacao(texto) {
         if (mudou) render(); else pintarPauta(); // before the marks: a weak signal must not keep a held stop on screen with buttons
         if (!DEMO) await atualizarMarcacoes();
         return mudou ? 'mudou' : 'igual';
-      } else { S.pautaConferidaEm = new Date().toISOString(); if (!DEMO) await atualizarMarcacoes(); else pintarPauta(); if (!S.lista) render(); return 'igual'; }
+      } else { S.pautaConferidaEm = new Date().toISOString(); if (!S.lista) render(); if (!DEMO) await atualizarMarcacoes(); else pintarPauta(); return 'igual'; }
     } catch (e) {
       console.warn('lista', e);
       if (/Sess[aã]o expirada/.test(String(e && e.message))) { await sairDoCelular('Sua sessão expirou. Entre de novo com e-mail e senha.'); return 'sessao'; }
+      if (S.busca !== 'ok') S.busca = 'falhou';
+      if (!S.lista) render();
       return 'erro';
     } finally { atualizando = false; }
   }
@@ -926,18 +957,29 @@ function assinaturaNaObservacao(texto) {
     }
     $('main').innerHTML = h;
   }
+  function voltarHoje() { const b = $('amanha'); S.ui.amanha = null; b.textContent = 'Amanhã'; b.setAttribute('aria-pressed', 'false'); $('titulo').textContent = 'Entregas de hoje'; render(); }
+  async function buscarAmanha() {
+    const A = S.ui.amanha; let r = 'erro';
+    try {
+      let nova;
+      if (DEMO) nova = await (await fetch('demo.json')).json();
+      else { const j = await (await api('/rest/v1/listas?data=eq.' + A.data + '&select=conteudo&order=atualizado_em.desc&limit=1')).json(); nova = j.length ? j[0].conteudo : { stops: [] }; }
+      r = JSON.stringify(nova) === JSON.stringify(A.lista) ? 'igual' : 'mudou';
+      A.lista = nova; A.erro = '';
+    } catch (e) {
+      if (navigator.onLine === false) r = 'offline';
+      if (!A.lista) A.erro = r === 'offline' ? 'Sem internet. Tente de novo com sinal.' : 'Não consegui buscar a lista. Toque em Atualizar.';
+    }
+    if (S.ui.amanha === A) render();
+    return r;
+  }
   (function () {
     const b = $('amanha'); if (!b) return;
-    const voltar = () => { S.ui.amanha = null; b.textContent = 'Amanhã'; b.setAttribute('aria-pressed', 'false'); $('titulo').textContent = 'Entregas de hoje'; render(); };
-    b.addEventListener('click', async () => {
-      if (S.ui.amanha) { voltar(); return; }
-      const data = proximoDia(), A = S.ui.amanha = { data: data, lista: null, erro: '' };
+    b.addEventListener('click', () => {
+      if (S.ui.amanha) { voltarHoje(); return; }
+      const data = proximoDia(); S.ui.amanha = { data: data, lista: null, erro: '' };
       b.textContent = 'Voltar a hoje'; b.setAttribute('aria-pressed', 'true'); $('titulo').textContent = 'Entregas de ' + data.slice(8) + '/' + data.slice(5, 7); render();
-      try {
-        if (DEMO) A.lista = await (await fetch('demo.json')).json();
-        else { const r = await api('/rest/v1/listas?data=eq.' + data + '&select=conteudo&order=atualizado_em.desc&limit=1'); const j = await r.json(); A.lista = j.length ? j[0].conteudo : { stops: [] }; }
-      } catch (e) { A.erro = navigator.onLine === false ? 'Sem internet. Tente de novo com sinal.' : 'Não consegui buscar a lista. Tente de novo.'; }
-      if (S.ui.amanha === A) render();
+      buscarAmanha();
     });
   })();
   /* Atualização manual da pauta e dos registros locais. */
@@ -948,7 +990,7 @@ function assinaturaNaObservacao(texto) {
       if (b.disabled) return;
       b.disabled = true; b.textContent = 'Atualizando…';
       let r = 'erro';
-      try { r = await atualizarLista(); await sincronizar(); } catch (e) { console.warn('atualizar', e); }
+      try { r = await atualizarLista(); if (S.ui.amanha && r !== 'sessao') r = await buscarAmanha(); await sincronizar(); } catch (e) { console.warn('atualizar', e); }
       const h = new Date(); const hora = String(h.getHours()).padStart(2, '0') + ':' + String(h.getMinutes()).padStart(2, '0');
       b.textContent = { mudou: '✔ Lista nova', igual: '✔ Em dia · ' + hora, offline: 'Sem internet', erro: 'Falhou, tente de novo', ocupado: 'Aguarde…', sessao: 'Entre de novo' }[r] || 'Falhou, tente de novo';
       setTimeout(() => { b.innerHTML = texto; b.disabled = false; }, 2500);
