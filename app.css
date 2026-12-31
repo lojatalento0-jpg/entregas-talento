@@ -185,3 +185,75 @@ main{padding:12px 12px 40px;display:flex;flex-direction:column;gap:12px;max-widt
 .llegal{display:flex;align-items:center;justify-content:center;gap:0 10px;flex-wrap:wrap;margin-top:8px;font-size:14px;color:var(--suave)}
 .llegal a{color:inherit;min-height:var(--toque);display:inline-flex;align-items:center;padding:0 4px}
 @media(max-height:600px){.lhero{min-height:140px}.larte{width:150px}.lhero img{width:160px}}
+
+/* v49: day list only. Four type sizes (15, 17, 20, 28) and spacing in steps of 8 (4 = half step inside small labels).
+   Login, PIN and dialogs keep their own rules. Undo: delete from this line to the end. */
+.topo,.painel,#main,.relato,.meus{--t1:15px;--t2:17px;--t3:20px;--t4:28px}
+.topo{gap:8px 16px;padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left))}
+.topo img{width:48px;height:48px}
+.topo h1{font-size:var(--t3)}
+.topo small{font-size:var(--t1)}
+.painel{padding:8px max(16px,calc((100% - 608px)/2))}
+/* count and bar share one line: 16 px less before the first stop */
+.painel{flex-flow:row wrap;align-items:center}
+.painel>*{flex:0 0 100%}
+.painel>.cont{flex:0 0 auto}
+.painel>.bar{flex:1 1 64px}
+.cont,.painel .seg{font-size:var(--t2)}
+.cont b,.fecha .nums b{font-size:var(--t4)}
+.chips,.sinal,.sub{font-size:var(--t1)}
+.chips,.filtro-bairros{gap:8px}
+.chips span{padding:4px 8px}
+.painel .seg{order:-1;flex:1 0 100%;justify-content:flex-start;padding:0 16px;font-weight:700}
+.sinal{padding:8px 16px}
+.sinal.ok{padding:0 8px}
+.sinal button{margin-left:8px}
+
+#main{padding:8px 8px 40px;gap:16px}
+#main .vazio{padding:24px}
+#main .sec{margin:8px 0 0}
+#main h2{font-size:var(--t3)}
+#main .end,#main .apelido-local,#main .aviso,#main .espera,#main .salvar-local button{font-size:var(--t2)}
+#main .filtro-bairros button,#main .tag,#main .resumo-pedido,#main .vendedor,#main .detalhes-entrega>summary,#main .aviso.simples,
+#main .obs,#main .flags,#main .ped,#main .ped ul,#main .ped h3 small,#main .fone,#main .coordenadas,#main .pedir,#main .ja,#main .foto-local figcaption,
+#main .salvar-local>b,#main .salvar-local>span,#main .fecha ul,#main .fecha .nums div,#main .recado{font-size:var(--t1)}
+#main .ped h3{font-size:var(--t2)}
+#main .filtro-bairros button{padding:0 8px}
+
+/* Card: who and where first, short facts side by side, then the big actions */
+#main .card,#main .espera,#main .fecha{padding:16px;gap:8px}
+#main .card{flex-flow:row wrap;align-items:flex-start}
+#main .card>*{flex:0 0 100%}
+#main .card>.tag{flex:0 1 auto;align-self:auto}
+#main .cab{gap:8px}
+#main .n{width:32px;height:32px}
+#main .end{color:var(--tinta)}
+#main .tag,#main .resumo-pedido,#main .vendedor{padding:4px 8px}
+#main .resumo-pedidos{gap:8px}
+#main .detalhes-entrega{border-top:0;padding-top:0}
+#main .detalhes-entrega>summary{padding:8px 16px;background:none;border-color:var(--linha)}
+#main .detalhes-entrega>summary::after{font-size:var(--t3)}
+#main .detalhes-conteudo{gap:8px;padding:8px 0 0}
+#main .obs,#main .flags{padding:8px 16px}
+#main .ped,#main .pedir,#main .falha,#main .motivos,#main .consulta{padding:8px 16px}
+#main .ped ul,#main .fecha ul{padding-left:24px}
+#main .pay{padding-top:8px;gap:8px}
+#main .fone,#main .coordenadas{gap:8px}
+#main .salvar-local{margin:8px 0 16px}
+#main .card>.linha>.btn,#main .card>.linha>[data-a="done"]{min-height:56px;padding:4px 8px;font-size:var(--t3)}
+.relato,.meus{margin-top:16px;margin-bottom:16px;width:calc(100% - 16px)}
+.relato{padding:0 16px;margin-bottom:calc(env(safe-area-inset-bottom) + 72px)}
+.relato summary{min-height:56px}
+.relato form{gap:16px;padding-bottom:16px}
+.relato label{gap:8px}
+.relato select,.relato textarea{padding:8px 16px}
+
+/* v50: states of the "Entregar" button. Movement only tells the state. Undo: delete from this line to the end. */
+[data-a="done"]{transition:transform .1s}
+[data-a="done"]:active:not(:disabled){transform:scale(.98)}
+#main .card>.linha>[data-a="done"].gravando{opacity:1;font-size:var(--t1);padding:4px}
+[data-a="done"].gravando::before{content:"";flex:none;display:inline-block;box-sizing:border-box;width:16px;height:16px;border:3px solid var(--linha);border-top-color:var(--marca);border-radius:50%;animation:gira .8s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
+@keyframes treme{25%,75%{transform:translateX(-6px)}50%{transform:translateX(6px)}}
+.treme{animation:treme .24s}
+@media (prefers-reduced-motion:reduce){[data-a="done"].gravando::before{display:none}[data-a="done"]:active:not(:disabled){transform:none}}

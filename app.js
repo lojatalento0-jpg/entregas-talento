@@ -27,7 +27,7 @@
   }
   async function tx(store, mode, fn) {
     const d = await db();
-    return new Promise((ok, err) => { const t = d.transaction(store, mode); const s = t.objectStore(store); const r = fn(s); t.oncomplete = () => ok(r && r.result); t.onerror = () => err(t.error); });
+    return new Promise((ok, err) => { const t = d.transaction(store, mode); const s = t.objectStore(store); const r = fn(s); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => err(t.error); }); // full storage only aborts: without it the button waits forever
   }
   const kvGet = (k) => tx('kv', 'readonly', (s) => s.get(k));
   const kvSet = (k, v) => tx('kv', 'readwrite', (s) => s.put(v, k));
@@ -411,7 +411,9 @@ function assinaturaNaObservacao(texto) {
       : link ? link
       : '';
     const rotulo = hasLoc ? 'Navegar' : 'Abrir local no mapa';
-    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso simples">' + (locationStatus === 'address_confirmed' ? 'O cliente confirmou: entregar no endereço acima.' : motoristaSabe ? 'Sem mapa: entrega liberada por quem conhece o local.' : 'Sem localização do cliente: o endereço está acima.') + '</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>'; h += localBox(s, hasLoc, link, deOutro);
+    h += '<div class="linha">' + (maps ? '<a class="btn ' + (hasLoc || link ? 'prim' : '') + '" href="' + esc(maps) + '" target="_blank" rel="noopener">' + rotulo + '</a>' : '<span class="aviso simples">' + (locationStatus === 'address_confirmed' ? 'O cliente confirmou: entregar no endereço acima.' : motoristaSabe ? 'Sem mapa: entrega liberada por quem conhece o local.' : 'Sem localização do cliente: o endereço está acima.') + '</span>') + '<button type="button" class="' + (done ? 'feitoBtn' : '') + '" data-a="done" data-id="' + esc(s.id) + '"' + (deOutro ? ' disabled' : '') + '>' + (done ? '✓ Entregue' : 'Entregar') + '</button></div>';
+    if (S.ui.naoGuardou?.[s.id]) h += '<p class="aviso atencao" role="alert">Não foi guardado: o celular não conseguiu salvar. Toque de novo. Se continuar, avise a loja.</p>';
+    h += localBox(s, hasLoc, link, deOutro);
     const quem = (S.est.sabe || {})[s.id]?.motorista_id; // empty when the release was made on another day: the marks are read per day
     if (motoristaSabe && intocada(s)) h += '<div class="salvar-local"><span>' + (!quem ? 'Um motorista disse' : quem === S.sess?.user?.id ? 'Você disse' : 'O outro motorista disse') + ' que sabe onde é esta entrega.</span><button type="button" data-a="seiDesfaz" data-id="' + esc(s.id) + '">Desfazer: não sei onde é</button></div>';
     if (foraDaRota(s.id) && !solta) h += '<p class="aviso atencao" role="status">A loja segurou esta entrega' + (deOutro ? '.' : ' depois do seu registro. O que você marcou continua guardado.') + '</p>';
@@ -523,15 +525,20 @@ function assinaturaNaObservacao(texto) {
     const el = ev.target;
     if (el.matches('.detalhes-entrega') && el.isConnected) (S.ui.detalhes ||= {})[el.dataset.id] = el.open;
   }, true);
+  // blocked or not saved: take the driver to what is missing and shake it once
+  function mostrarErro(id, alvo) {
+    const el = $('main').querySelector('[data-a="done"][data-id="' + CSS.escape(id) + '"]')?.closest('.card').querySelector(alvo); if (!el) return;
+    el.scrollIntoView({ block: 'center' }); (el.querySelector('input') || el).focus({ preventScroll: true }); el.classList.add('treme');
+  }
   const gravando = new Set(); // stops being marked: a second tap must not undo the first
   $('main').addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-a]'); if (!b || b.tagName === 'INPUT') return;
     const a = b.dataset.a, id = b.dataset.id;
     if (!['done', 'motivo', 'motivoData', 'undo'].includes(a)) return agir(b, a, id);
     if (gravando.has(id)) return;
-    const antes = b.innerHTML; gravando.add(id); b.disabled = true; b.textContent = 'Registrando…';
+    const antes = b.innerHTML; gravando.add(id); b.disabled = true; b.textContent = 'Registrando…'; if (a === 'done') b.classList.add('gravando');
     try { await agir(b, a, id); } finally {
-      if (b.isConnected) { b.disabled = false; b.innerHTML = antes; }
+      if (b.isConnected) { b.disabled = false; b.innerHTML = antes; b.classList.remove('gravando'); }
       setTimeout(() => gravando.delete(id), a === 'done' ? 800 : 0); // same place, opposite meaning: a nervous double tap comes within this
     }
   });
@@ -565,9 +572,18 @@ function assinaturaNaObservacao(texto) {
       const was = !!S.est.done[id]; // what the driver saw when he tapped
       if (await marcaDeOutro(id)) return;
       if (!!S.est.done[id] !== was) { render(); return; } // the store already had it
-      if (!was && faltaFoto(s)) { S.ui.block[id] = true; S.ui.detalhes[id] = true; render(); return; }
-      S.est.done[id] = !was; if (!was) delete S.est.falha[id]; S.ui.block[id] = false;
-      await salvarEstado(); await registrar(was ? 'entrega_desfeita' : 'entregue', { parada: id, pedidos: s.pedidos.map((p) => p.num) });
+      if (!was && faltaFoto(s)) { S.ui.block[id] = true; S.ui.detalhes[id] = true; render(); mostrarErro(id, '.cam:not(.tem)'); return; }
+      const est = S.est, falha = est.falha[id];
+      est.done[id] = !was; if (!was) delete est.falha[id]; S.ui.block[id] = false;
+      try {
+        await salvarEstado(); await registrar(was ? 'entrega_desfeita' : 'entregue', { parada: id, pedidos: s.pedidos.map((p) => p.num) });
+        if (S.ui.naoGuardou) delete S.ui.naoGuardou[id];
+      } catch (err) { // not on the phone: never leave the card saying it is
+        console.warn('guardar entrega', err);
+        est.done[id] = was; if (falha) est.falha[id] = falha;
+        if (est === S.est) salvarEstado().catch(() => {});
+        (S.ui.naoGuardou ||= {})[id] = true; render(); mostrarErro(id, '[data-a="done"]'); return;
+      }
     } else if (a === 'sei') { (S.ui.sei ||= {})[id] = true; }
     else if (a === 'seiNao') { delete S.ui.sei[id]; }
     else if (a === 'seiSim' || a === 'seiDesfaz') {
